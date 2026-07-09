@@ -1,0 +1,1246 @@
+// generate.js — PPTX generation engine
+// Usage: node generate.js <spec.json> --config <config.json> --output <output.pptx>
+
+const fs = require('fs');
+const path = require('path');
+const PptxGenJS = require('pptxgenjs');
+
+// --- Argument parsing ---
+const args = process.argv.slice(2);
+const specPath = args.find(a => !a.startsWith('--'));
+const configPath = args.includes('--config') ? args[args.indexOf('--config') + 1] : 'config.json';
+const outputPath = args.includes('--output') ? args[args.indexOf('--output') + 1] : null;
+const slidesFilter = args.includes('--slides') ? args[args.indexOf('--slides') + 1] : null;
+
+if (!specPath) {
+  console.error('Usage: node generate.js <spec.json> --config <config.json> --output <output.pptx> [--slides N-M]');
+  process.exit(1);
+}
+
+// --- Load config ---
+let config;
+try {
+  config = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+} catch (e) {
+  console.warn(`Config not found at ${configPath}, using defaults.`);
+  config = getDefaultConfig();
+}
+
+// --- Load slide spec ---
+let slides;
+try {
+  slides = JSON.parse(fs.readFileSync(specPath, 'utf-8'));
+} catch (e) {
+  console.error(`Failed to read slide spec: ${specPath}`);
+  process.exit(1);
+}
+
+if (!Array.isArray(slides) || slides.length === 0) {
+  console.error('Slide spec is empty or not an array.');
+  process.exit(1);
+}
+
+// --- Filter slides if --slides flag is provided ---
+if (slidesFilter) {
+  const parts = slidesFilter.split('-').map(Number);
+  let filtered;
+  if (parts.length === 1 && !isNaN(parts[0])) {
+    filtered = [slides[parts[0] - 1]].filter(Boolean);
+  } else if (parts.length === 2 && !isNaN(parts[0]) && !isNaN(parts[1])) {
+    filtered = slides.slice(parts[0] - 1, parts[1]);
+  } else {
+    console.error(`Invalid --slides value: "${slidesFilter}". Use a number (e.g. 5) or range (e.g. 5-7).`);
+    process.exit(1);
+  }
+  if (filtered.length === 0) {
+    console.error(`--slides ${slidesFilter} matched no slides (spec has ${slides.length} slides).`);
+    process.exit(1);
+  }
+  slides = filtered;
+  console.log(`Filtered to ${slides.length} slide(s) (--slides ${slidesFilter})`);
+}
+
+// --- Validate slide spec ---
+function validateSlideSpec(slides) {
+  const errors = [];
+  const knownTypes = ['title', 'section', 'content', 'takeaways'];
+  const structuredFields = ['comparison', 'prosCons', 'keyTerms', 'classification',
+    'timeline', 'quote', 'stats', 'caseStudy', 'formula', 'equation', 'checklist', 'table'];
+
+  // Check for duplicate title or takeaways slides
+  const typeCounts = {};
+  slides.forEach(s => { typeCounts[s.type] = (typeCounts[s.type] || 0) + 1; });
+  if (typeCounts['title'] > 1) errors.push('Multiple title slides found — only one allowed.');
+  if (typeCounts['takeaways'] > 1) errors.push('Multiple takeaways slides found — only one allowed.');
+
+  slides.forEach((s, i) => {
+    const label = `Slide ${i + 1}`;
+
+    if (!s.type) {
+      errors.push(`${label}: missing "type" field.`);
+      return;
+    }
+    if (!knownTypes.includes(s.type)) {
+      errors.push(`${label}: unknown type "${s.type}". Must be one of: ${knownTypes.join(', ')}.`);
+      return;
+    }
+
+    // Title slides
+    if (s.type === 'title') {
+      if (!s.headline) errors.push(`${label}: title slide missing "headline".`);
+    }
+
+    // Section slides
+    if (s.type === 'section') {
+      if (!s.heading) errors.push(`${label}: section slide missing "heading".`);
+    }
+
+    // Content slides
+    if (s.type === 'content') {
+      if (!s.headline) errors.push(`${label}: content slide missing "headline".`);
+
+      // Check structured fields — at most one
+      const usedStructs = structuredFields.filter(f => {
+        const val = s[f];
+        if (val === null || val === undefined) return false;
+        if (Array.isArray(val)) return val.length > 0;
+        if (typeof val === 'object') return Object.keys(val).length > 0;
+        return false;
+      });
+      if (usedStructs.length > 1) {
+        errors.push(`${label}: multiple structured fields used — ${usedStructs.join(', ')}. Pick only one per slide.`);
+      }
+
+      // Check that definition and explanation aren't both present
+      if (s.definition && s.explanation) {
+        errors.push(`${label}: both "definition" and "explanation" used. Pick one — they serve the same role.`);
+      }
+
+      // steps should be 1-6 items
+      if (s.steps && (s.steps.length < 1 || s.steps.length > 6)) {
+        errors.push(`${label}: "steps" must have 1-6 items, got ${s.steps.length}.`);
+      }
+
+      // timeline should be 3-8 items
+      if (s.timeline && (s.timeline.length < 3 || s.timeline.length > 8)) {
+        errors.push(`${label}: "timeline" should have 3-8 entries, got ${s.timeline.length}.`);
+      }
+
+      // keyTerms should be 3-6 items
+      if (s.keyTerms && (s.keyTerms.length < 3 || s.keyTerms.length > 6)) {
+        errors.push(`${label}: "keyTerms" should have 3-6 entries, got ${s.keyTerms.length}.`);
+      }
+
+      // table must have headers and rows
+      if (s.table) {
+        if (!s.table.headers || !Array.isArray(s.table.headers) || s.table.headers.length === 0) {
+          errors.push(`${label}: "table" missing "headers" array.`);
+        }
+        if (!s.table.rows || !Array.isArray(s.table.rows) || s.table.rows.length === 0) {
+          errors.push(`${label}: "table" missing "rows" array.`);
+        }
+      }
+    }
+
+    // Takeaways slides
+    if (s.type === 'takeaways') {
+      if (!s.bullets || s.bullets.length === 0) {
+        errors.push(`${label}: takeaways slide missing "bullets" (need 2-5 key points).`);
+      }
+    }
+  });
+
+  if (errors.length > 0) {
+    console.error('\n=== Slide Spec Validation Errors ===');
+    errors.forEach(e => console.error('  ✗ ' + e));
+    console.error(`\n${errors.length} error(s) found. Fix the .slidespec.json and try again.\n`);
+    process.exit(1);
+  }
+
+  console.log(`Slide spec validated: ${slides.length} slide(s), no errors.`);
+}
+validateSlideSpec(slides);
+
+// --- Resolve output path ---
+const outFile = outputPath || specPath.replace(/\.json$/, '.pptx');
+
+// --- Default config ---
+function getDefaultConfig() {
+  return {
+    theme: 'modern',
+    colors: {
+      background: 'F8FAFC', accent: '1E40AF', accentLight: 'DBEAFE',
+      text: '1E293B', textLight: '64748B',
+      sectionBg: '1E40AF', sectionText: 'FFFFFF'
+    },
+    fonts: {
+      title: { face: 'Calibri', size: 40 },
+      headline: { face: 'Calibri', size: 28 },
+      body: { face: 'Calibri', size: 16 }
+    },
+    layout: '16x9',
+    images: { enabled: false, pexelsKey: '' },
+    logo: null,
+    maxSlides: 0
+  };
+}
+
+// --- Create presentation ---
+const pres = new PptxGenJS();
+const layoutMap = { '16x9': 'LAYOUT_16x9', '4x3': 'LAYOUT_4x3' };
+pres.layout = layoutMap[config.layout] || 'LAYOUT_16x9';
+pres.author = 'DOCX-to-PPT Skill';
+pres.title = slides.find(s => s.type === 'title')?.headline || 'Presentation';
+
+// --- Slide dimensions ---
+const slideW = config.layout === '4x3' ? 10 : 13.33;
+const slideH = 7.5;
+
+// --- Colors (with defaults for new fields) ---
+const c = {
+  background: config.colors.background || 'FFFFFF',
+  accent: config.colors.accent || '2563EB',
+  accentLight: config.colors.accentLight || 'DBEAFE',
+  text: config.colors.text || '1F2937',
+  textLight: config.colors.textLight || '64748B',
+  sectionBg: config.colors.sectionBg || '2563EB',
+  sectionText: config.colors.sectionText || 'FFFFFF',
+};
+const f = config.fonts;
+
+// --- Define Slide Masters ---
+
+// Master: TITLE — clean with top accent bar
+pres.defineSlideMaster({
+  title: 'TITLE',
+  background: { color: c.background },
+  objects: [
+    // Top accent bar
+    { rect: { x: 0, y: 0, w: '100%', h: 0.08, fill: { color: c.accent } } },
+    // Bottom accent bar (thinner)
+    { rect: { x: 0, y: slideH - 0.04, w: '100%', h: 0.04, fill: { color: c.accentLight } } },
+    // Subtle side accent (left)
+    { rect: { x: 0, y: 0, w: 0.04, h: '100%', fill: { color: c.accent } } }
+  ]
+});
+
+// Master: SECTION — full-bleed color with subtle overlay
+pres.defineSlideMaster({
+  title: 'SECTION',
+  background: { color: c.sectionBg },
+  objects: [
+    // Decorative diagonal-like bar (using rects)
+    { rect: { x: 0, y: 0, w: slideW * 0.3, h: '100%', fill: { color: c.accent, transparency: 85 } } },
+    // Bottom accent
+    { rect: { x: 0, y: slideH - 0.06, w: '100%', h: 0.06, fill: { color: c.sectionText, transparency: 70 } } }
+  ]
+});
+
+// Master: CONTENT — clean background (accent bars added per-slide so they sit above image overlays)
+pres.defineSlideMaster({
+  title: 'CONTENT',
+  background: { color: c.background },
+  objects: []
+});
+
+console.log(`Generating ${slides.length} slides → ${outFile}`);
+
+// --- Rich text parser ---
+function parseRichText(text) {
+  const parts = [];
+  let remaining = text;
+  while (remaining.length > 0) {
+    const boldMatch = remaining.match(/^\*\*(.+?)\*\*/);
+    if (boldMatch) {
+      parts.push({ text: boldMatch[1], options: { bold: true } });
+      remaining = remaining.slice(boldMatch[0].length);
+    } else {
+      const nextBold = remaining.indexOf('**');
+      if (nextBold === -1) {
+        parts.push({ text: remaining, options: {} });
+        break;
+      } else {
+        parts.push({ text: remaining.slice(0, nextBold), options: {} });
+        remaining = remaining.slice(nextBold);
+      }
+    }
+  }
+  return parts.length > 0 ? parts : [{ text: text, options: {} }];
+}
+
+// --- Image fetching (Pexels) with local cache ---
+const os = require('os');
+const imageCacheDir = path.join(os.tmpdir(), 'docx-to-ppt-pexels-cache');
+if (!fs.existsSync(imageCacheDir)) fs.mkdirSync(imageCacheDir, { recursive: true });
+
+function getCachePath(keyword) {
+  const cacheKey = keyword.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return path.join(imageCacheDir, cacheKey + '.json');
+}
+
+async function fetchPexelsImage(keyword, apiKey) {
+  if (!apiKey || !keyword) return null;
+
+  // Check cache first
+  const cachePath = getCachePath(keyword);
+  if (fs.existsSync(cachePath)) {
+    try {
+      const cached = JSON.parse(fs.readFileSync(cachePath, 'utf-8'));
+      if (cached.url) {
+        console.log(`  [cache] "${keyword}" → cached image`);
+        return cached.url;
+      }
+    } catch (_) { /* cache corrupt, refetch */ }
+  }
+
+  try {
+    const resp = await fetch(
+      `https://api.pexels.com/v1/search?query=${encodeURIComponent(keyword)}&per_page=1`,
+      { headers: { Authorization: apiKey } }
+    );
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    if (data.photos && data.photos.length > 0) {
+      const url = data.photos[0].src.large2x; // 1880px for full-bleed backgrounds
+      // Cache the result
+      fs.writeFileSync(cachePath, JSON.stringify({ url, keyword, cachedAt: new Date().toISOString() }), 'utf-8');
+      return url;
+    }
+  } catch (e) {
+    console.warn(`  Pexels fetch failed for "${keyword}": ${e.message}`);
+  }
+  return null;
+}
+
+// --- Helper: apply base styling to rich parts ---
+function styleRichPart(part, f, c, opts = {}) {
+  part.options.fontSize = part.options.fontSize || f.body.size;
+  part.options.fontFace = part.options.fontFace || f.body.face;
+  part.options.color = part.options.color || c.text;
+  part.options.align = 'justify';
+  part.options.lineSpacingMultiple = 1.2;
+  if (opts.bullet) part.options.bullet = { code: '25CF', color: c.accent };
+  if (opts.breakLine) part.options.breakLine = true;
+  return part;
+}
+
+// --- Overflow helpers ---
+// Uses font-size-aware formula: each part's height = textLines × (fontSize × lineSpacing / 72)
+// charsPerLine = textWidth × 72 / (fontSize × 0.5) where 0.5 = Calibri avg char-width ratio
+
+const AVG_CHAR_WIDTH_RATIO = 0.5;   // Calibri: average character width ≈ fontSize × 0.5 points
+const POINTS_PER_INCH = 72;
+
+function estimateBodyHeight(bodyParts) {
+  const textW = slideW - 1.2; // usable text width in inches (12.13" for 16:9)
+  let totalHeight = 0;
+
+  for (const part of bodyParts) {
+    const len = (part.text || '').length;
+    if (len === 0) continue;
+
+    const fontSize = part.options.fontSize || 16;
+    const lineSpacing = part.options.lineSpacingMultiple || 1.2;
+    const paraSpaceAfter = part.options.paraSpaceAfter || 0;
+    const paraSpaceBefore = part.options.paraSpaceBefore || 0;
+
+    // chars per line = textWidth(inches) × 72 / (fontSize × avgCharWidthRatio)
+    const charsPerLine = Math.floor(textW * POINTS_PER_INCH / (fontSize * AVG_CHAR_WIDTH_RATIO));
+    const textLines = Math.max(1, Math.ceil(len / charsPerLine));
+
+    // line height (inches) = fontSize(pt) × lineSpacing / 72
+    const lineHeight = fontSize * lineSpacing / POINTS_PER_INCH;
+    totalHeight += textLines * lineHeight;
+
+    // inter-paragraph / inter-section spacing
+    totalHeight += (paraSpaceBefore + paraSpaceAfter) / POINTS_PER_INCH;
+  }
+
+  return totalHeight;
+}
+
+function contentFits(bodyParts, availableHeightInches) {
+  return estimateBodyHeight(bodyParts) <= availableHeightInches;
+}
+
+function splitBodyParts(bodyParts) {
+  const totalChars = bodyParts.reduce((s, p) => s + (p.text || '').length, 0);
+  const halfway = totalChars / 2;
+
+  // Find the best semantic split point near halfway
+  // Priority: section boundary (large paraSpaceAfter + breakLine) > paragraph boundary (breakLine) > any boundary
+  let bestSplit = Math.max(1, Math.ceil(bodyParts.length / 2));
+  let bestScore = Infinity;
+
+  for (let i = 1; i < bodyParts.length - 1; i++) {
+    const cumulative = bodyParts.slice(0, i).reduce((s, p) => s + (p.text || '').length, 0);
+    const distance = Math.abs(cumulative - halfway);
+
+    // Score: lower is better. Section boundaries get a bonus.
+    const opts = bodyParts[i - 1].options || {};
+    const isSectionBoundary = opts.breakLine && (opts.paraSpaceAfter || 0) >= 8;
+    const isParaBoundary = opts.breakLine && (opts.paraSpaceAfter || 0) >= 4;
+    const isAnyBoundary = opts.breakLine;
+
+    // Heavily prefer section boundaries, then paragraph boundaries
+    let score = distance;
+    if (isSectionBoundary) score *= 0.3;      // 70% bonus — strongly prefer
+    else if (isParaBoundary) score *= 0.5;     // 50% bonus
+    else if (isAnyBoundary) score *= 0.8;      // 20% bonus
+    else score *= 1.5;                         // penalty for splitting mid-flow
+
+    if (score < bestScore) {
+      bestScore = score;
+      bestSplit = i;
+    }
+  }
+
+  return { first: bodyParts.slice(0, bestSplit), second: bodyParts.slice(bestSplit) };
+}
+
+// --- Build slides ---
+async function buildSlides() {
+  let slideNum = 0;
+
+  for (const s of slides) {
+    slideNum++;
+
+    switch (s.type) {
+      // ===================================================================
+      // TITLE SLIDE
+      // ===================================================================
+      case 'title': {
+        const sl = pres.addSlide({ masterName: 'TITLE' });
+
+        // Accent bar under the title area
+        sl.addShape(pres.ShapeType.rect, {
+          x: 1.5, y: 3.0, w: slideW - 3, h: 0.04,
+          fill: { color: c.accentLight }
+        });
+
+        // Main title
+        sl.addText(s.headline, {
+          x: 1, y: 1.2, w: slideW - 2, h: 1.6,
+          fontSize: f.title.size, fontFace: f.title.face,
+          color: c.accent, bold: true, align: 'center',
+          valign: 'bottom'
+        });
+
+        // Subtitle
+        if (s.subtitle) {
+          sl.addText(s.subtitle, {
+            x: 1.5, y: 3.3, w: slideW - 3, h: 0.8,
+            fontSize: 18, fontFace: f.body.face,
+            color: c.textLight, align: 'center', valign: 'top'
+          });
+        }
+
+        // Source & date footer
+        const metaLine = [s.source, s.date].filter(Boolean).join(' — ');
+        if (metaLine) {
+          sl.addText(metaLine, {
+            x: 1.5, y: 4.5, w: slideW - 3, h: 0.4,
+            fontSize: 11, fontFace: f.body.face,
+            color: c.textLight, align: 'center', italic: true
+          });
+        }
+
+        sl.addNotes(`Title slide: ${s.headline}`);
+        break;
+      }
+
+      // ===================================================================
+      // SECTION SLIDE
+      // ===================================================================
+      case 'section': {
+        const sl = pres.addSlide({ masterName: 'SECTION' });
+
+        // Large semi-transparent number
+        sl.addText(String(s.number || slideNum).padStart(2, '0'), {
+          x: 0.8, y: 0.3, w: 3, h: slideH - 0.6,
+          fontSize: 160, fontFace: f.title.face,
+          color: c.sectionText, bold: true, align: 'left', valign: 'middle',
+          transparency: 30
+        });
+
+        // Section heading
+        sl.addText(s.heading, {
+          x: 3.0, y: 0.5, w: slideW - 4, h: slideH - 1,
+          fontSize: f.headline.size + 4, fontFace: f.headline.face,
+          color: c.sectionText, bold: true, align: 'left', valign: 'middle'
+        });
+
+        break;
+      }
+
+      // ===================================================================
+      // CONTENT SLIDE
+      // ===================================================================
+      case 'content': {
+        // Pre-fetch image before slide creation
+        let imgUrl = null;
+        if (config.images.enabled && s.imageKeyword) {
+          imgUrl = await fetchPexelsImage(s.imageKeyword, config.images.pexelsKey);
+        }
+
+        // Layout constants
+        const textX = 0.6;
+        const textW = slideW - 1.2;
+        const headlineY = 0.45;
+        const headlineH = 0.7;
+        const underlineY = headlineY + headlineH + 0.06;
+        const bodyY = underlineY + 0.18;
+        const bodyH = slideH - bodyY - 0.3;
+        const sf = f.body.size;
+        const sm = sf - 2;
+
+        // Shared style presets
+        const labelOpts = { fontSize: sf, fontFace: f.body.face, color: c.accent, bold: true, align: 'justify', lineSpacingMultiple: 1.2 };
+        const defOpts  = { fontSize: sf, fontFace: f.body.face, color: c.text, align: 'justify', lineSpacingMultiple: 1.2 };
+        const bulletOpts = (sz, extra) => ({
+          fontSize: sz, fontFace: f.body.face, color: c.text, align: 'justify',
+          lineSpacingMultiple: 1.15, bullet: { code: '25CF', color: c.accent },
+          ...extra
+        });
+
+        // --- Chrome renderer (shared across all content sub-types) ---
+        const renderContentChrome = (sl) => {
+          if (imgUrl) {
+            try {
+              sl.addImage({ path: imgUrl, x: 0, y: 0, w: slideW, h: slideH, sizing: { type: 'cover', w: slideW, h: slideH } });
+            } catch (e) {
+              console.warn(`  Image failed for "${s.imageKeyword}": ${e.message}`);
+            }
+          }
+          sl.addShape(pres.ShapeType.rect, { x: 0, y: 0, w: slideW, h: slideH, fill: { color: 'FFFFFF', transparency: 40 } });
+          sl.addShape(pres.ShapeType.rect, { x: 0, y: 0, w: slideW, h: 0.05, fill: { color: c.accent } });
+          sl.addShape(pres.ShapeType.rect, { x: 0, y: slideH - 0.02, w: slideW, h: 0.02, fill: { color: c.accentLight } });
+          if (s.topicHeading) {
+            sl.addText(s.topicHeading, { x: 0.6, y: 0.12, w: slideW - 5, h: 0.25, fontSize: 10, fontFace: f.body.face, color: c.textLight });
+          }
+          sl.addText(String(slideNum), { x: slideW - 1.2, y: 0.12, w: 0.7, h: 0.25, fontSize: 10, fontFace: f.body.face, color: c.textLight, align: 'right' });
+          sl.addText(s.headline, { x: textX, y: headlineY, w: textW, h: headlineH, fontSize: f.headline.size, fontFace: f.headline.face, color: c.text, bold: true, valign: 'bottom' });
+          sl.addShape(pres.ShapeType.rect, { x: textX, y: underlineY, w: textW, h: 0.025, fill: { color: c.accent } });
+        };
+
+        // ================================================================
+        // TWO-COLUMN: comparison
+        // ================================================================
+        if (s.comparison) {
+          const sl = pres.addSlide({ masterName: 'CONTENT' });
+          renderContentChrome(sl);
+
+          const colW = (textW - 0.35) / 2;
+          const leftX = textX;
+          const rightX = textX + colW + 0.35;
+          const colY = bodyY;
+          const colH = bodyH;
+          const hdrH = 0.38;
+
+          // Left column header
+          sl.addShape(pres.ShapeType.rect, { x: leftX, y: colY, w: colW, h: hdrH, fill: { color: c.accent }, rectRadius: 0.04 });
+          sl.addText(s.comparison.left.heading, {
+            x: leftX + 0.12, y: colY, w: colW - 0.24, h: hdrH,
+            fontSize: 13, fontFace: f.body.face, color: 'FFFFFF', bold: true, valign: 'middle', align: 'center'
+          });
+
+          // Right column header
+          sl.addShape(pres.ShapeType.rect, { x: rightX, y: colY, w: colW, h: hdrH, fill: { color: c.accentLight }, rectRadius: 0.04 });
+          sl.addText(s.comparison.right.heading, {
+            x: rightX + 0.12, y: colY, w: colW - 0.24, h: hdrH,
+            fontSize: 13, fontFace: f.body.face, color: c.accent, bold: true, valign: 'middle', align: 'center'
+          });
+
+          // Left column points
+          const lPts = s.comparison.left.points.map((p, i) => ({
+            text: p, options: { fontSize: sm, fontFace: f.body.face, color: c.text, bullet: { code: '25CF', color: c.accent }, breakLine: i < s.comparison.left.points.length - 1, align: 'justify', lineSpacingMultiple: 1.15, paraSpaceAfter: 5 }
+          }));
+          sl.addText(lPts, { x: leftX + 0.08, y: colY + hdrH + 0.12, w: colW - 0.16, h: colH - hdrH - 0.12, valign: 'top' });
+
+          // Right column points
+          const rPts = s.comparison.right.points.map((p, i) => ({
+            text: p, options: { fontSize: sm, fontFace: f.body.face, color: c.text, bullet: { code: '25CF', color: c.accent }, breakLine: i < s.comparison.right.points.length - 1, align: 'justify', lineSpacingMultiple: 1.15, paraSpaceAfter: 5 }
+          }));
+          sl.addText(rPts, { x: rightX + 0.08, y: colY + hdrH + 0.12, w: colW - 0.16, h: colH - hdrH - 0.12, valign: 'top' });
+
+          if (s.notes) sl.addNotes(s.notes);
+        }
+
+        // ================================================================
+        // TWO-COLUMN: prosCons
+        // ================================================================
+        else if (s.prosCons) {
+          const sl = pres.addSlide({ masterName: 'CONTENT' });
+          renderContentChrome(sl);
+
+          const colW = (textW - 0.35) / 2;
+          const leftX = textX;
+          const rightX = textX + colW + 0.35;
+          const colY = bodyY;
+          const colH = bodyH;
+          const hdrH = 0.38;
+
+          // Pros header (green-tinted)
+          sl.addShape(pres.ShapeType.rect, { x: leftX, y: colY, w: colW, h: hdrH, fill: { color: '16A34A' }, rectRadius: 0.04 });
+          sl.addText('✓  Pros / Advantages', {
+            x: leftX + 0.12, y: colY, w: colW - 0.24, h: hdrH,
+            fontSize: 13, fontFace: f.body.face, color: 'FFFFFF', bold: true, valign: 'middle', align: 'center'
+          });
+
+          // Cons header (red-tinted)
+          sl.addShape(pres.ShapeType.rect, { x: rightX, y: colY, w: colW, h: hdrH, fill: { color: 'DC2626' }, rectRadius: 0.04 });
+          sl.addText('✗  Cons / Disadvantages', {
+            x: rightX + 0.12, y: colY, w: colW - 0.24, h: hdrH,
+            fontSize: 13, fontFace: f.body.face, color: 'FFFFFF', bold: true, valign: 'middle', align: 'center'
+          });
+
+          // Pros points
+          const prosPts = s.prosCons.pros.map((p, i) => ({
+            text: p, options: { fontSize: sm, fontFace: f.body.face, color: c.text, bullet: { code: '25CF', color: '16A34A' }, breakLine: i < s.prosCons.pros.length - 1, align: 'justify', lineSpacingMultiple: 1.15, paraSpaceAfter: 5 }
+          }));
+          sl.addText(prosPts, { x: leftX + 0.08, y: colY + hdrH + 0.12, w: colW - 0.16, h: colH - hdrH - 0.12, valign: 'top' });
+
+          // Cons points
+          const consPts = s.prosCons.cons.map((p, i) => ({
+            text: p, options: { fontSize: sm, fontFace: f.body.face, color: c.text, bullet: { code: '25CF', color: 'DC2626' }, breakLine: i < s.prosCons.cons.length - 1, align: 'justify', lineSpacingMultiple: 1.15, paraSpaceAfter: 5 }
+          }));
+          sl.addText(consPts, { x: rightX + 0.08, y: colY + hdrH + 0.12, w: colW - 0.16, h: colH - hdrH - 0.12, valign: 'top' });
+
+          if (s.notes) sl.addNotes(s.notes);
+        }
+
+        // ================================================================
+        // VERTICAL TIMELINE
+        // ================================================================
+        else if (s.timeline && s.timeline.length > 0) {
+          const sl = pres.addSlide({ masterName: 'CONTENT' });
+          renderContentChrome(sl);
+
+          const entries = s.timeline;
+          const lineX = textX + 0.7;
+          const dotR = 0.07;
+          const entryH = Math.min(1.1, (bodyH - 0.2) / entries.length);
+          const startY = bodyY + 0.15;
+
+          // Vertical connector line
+          sl.addShape(pres.ShapeType.rect, {
+            x: lineX + dotR - 0.012, y: startY + dotR, w: 0.024,
+            h: (entryH * (entries.length - 1)) + (entries.length > 1 ? dotR : 0),
+            fill: { color: c.accentLight }
+          });
+
+          entries.forEach((entry, i) => {
+            const y = startY + i * entryH;
+            // Dot
+            sl.addShape(pres.ShapeType.ellipse, { x: lineX, y: y, w: dotR * 2, h: dotR * 2, fill: { color: c.accent } });
+            // Date
+            sl.addText(entry.date, {
+              x: textX, y: y - 0.03, w: 0.62, h: dotR * 2 + 0.06,
+              fontSize: 10, fontFace: f.body.face, color: c.accent, bold: true, align: 'right', valign: 'middle'
+            });
+            // Description
+            sl.addText(entry.description, {
+              x: lineX + 0.30, y: y - 0.03, w: textW - 1.0, h: entryH - 0.06,
+              fontSize: sm, fontFace: f.body.face, color: c.text, valign: 'top', align: 'justify', lineSpacingMultiple: 1.1
+            });
+          });
+
+          if (s.notes) sl.addNotes(s.notes);
+        }
+
+        // ================================================================
+        // CASE STUDY (structured panel)
+        // ================================================================
+        else if (s.caseStudy) {
+          const sl = pres.addSlide({ masterName: 'CONTENT' });
+          renderContentChrome(sl);
+
+          const cs = s.caseStudy;
+          const caseBody = [];
+
+          // Case name as accent bar + text
+          if (cs.caseName) {
+            caseBody.push(
+              { text: cs.caseName, options: { fontSize: sf + 2, fontFace: f.body.face, color: c.accent, bold: true, breakLine: true, paraSpaceAfter: 10, align: 'justify', lineSpacingMultiple: 1.2 } }
+            );
+          }
+
+          // Background
+          if (cs.background) {
+            caseBody.push(
+              { text: 'Background: ', options: { ...labelOpts, breakLine: false } },
+              { text: cs.background, options: { ...defOpts, breakLine: true, paraSpaceAfter: 8 } }
+            );
+          }
+
+          // Findings
+          if (cs.findings && cs.findings.length > 0) {
+            caseBody.push(
+              { text: 'Key Findings: ', options: { ...labelOpts, breakLine: true, paraSpaceAfter: 3 } }
+            );
+            cs.findings.forEach((f, i) => {
+              const isLast = i === cs.findings.length - 1 && !cs.implications;
+              caseBody.push(
+                { text: f, options: bulletOpts(sm, { breakLine: !isLast, paraSpaceAfter: isLast ? 10 : 3 }) }
+              );
+            });
+          }
+
+          // Implications
+          if (cs.implications) {
+            caseBody.push(
+              { text: 'Implications: ', options: { ...labelOpts, breakLine: false } },
+              { text: cs.implications, options: { ...defOpts, breakLine: true, paraSpaceAfter: 0 } }
+            );
+          }
+
+          // Render — split if estimated height exceeds available body space
+          if (contentFits(caseBody, bodyH)) {
+            sl.addText(caseBody, { x: textX, y: bodyY, w: textW, h: bodyH, valign: 'top' });
+          } else {
+            const { first, second } = splitBodyParts(caseBody);
+            sl.addText(first, { x: textX, y: bodyY, w: textW, h: bodyH, valign: 'top' });
+            const sl2 = pres.addSlide({ masterName: 'CONTENT' });
+            renderContentChrome(sl2);
+            sl2.addText(second, { x: textX, y: bodyY, w: textW, h: bodyH, valign: 'top' });
+          }
+          if (s.notes) sl.addNotes(s.notes);
+        }
+
+        // ================================================================
+        // TABLE (structured grid with header row)
+        // ================================================================
+        else if (s.table && s.table.headers && s.table.rows) {
+          const sl = pres.addSlide({ masterName: 'CONTENT' });
+          renderContentChrome(sl);
+
+          const tbl = s.table;
+          const nCols = tbl.headers.length;
+          const nRows = tbl.rows.length + 1; // +1 for header row
+          const tableY = bodyY;
+          const maxTableH = bodyH;
+
+          // --- Dynamic font size ---
+          // Scale down for many columns or long cell text
+          const maxCellChars = Math.max(
+            ...tbl.headers.map(h => h.length),
+            ...tbl.rows.flat().map(c => String(c).length)
+          );
+          const colFactor = nCols >= 6 ? 0.70 : nCols >= 5 ? 0.78 : nCols >= 4 ? 0.86 : 1.0;
+          const charFactor = maxCellChars > 80 ? 0.72 : maxCellChars > 50 ? 0.82 : maxCellChars > 30 ? 0.90 : 1.0;
+          const tableFontSize = Math.max(9, Math.round(sm * colFactor * charFactor));
+          const headerFontSize = Math.max(10, tableFontSize + 1);
+
+          // --- Dynamic table width ---
+          // Narrow tables don't need full slide width — center them
+          const tableW = nCols <= 2 ? textW * 0.62
+                       : nCols === 3 ? textW * 0.84
+                       : textW;
+          const tableX = textX + (textW - tableW) / 2;
+
+          // --- Row heights ---
+          const headerH = Math.max(0.32, tableFontSize * 1.6 / POINTS_PER_INCH);
+          const availRowH = (maxTableH - headerH) / tbl.rows.length;
+          const rowH = Math.min(0.48, Math.max(headerH * 0.85, availRowH));
+
+          // Build rows array for PptxGenJS table
+          const tableRows = [];
+
+          // Header row — centered, bold, white on accent
+          const headerRow = tbl.headers.map(h => ({
+            text: h,
+            options: {
+              fontSize: headerFontSize, fontFace: f.body.face, color: 'FFFFFF', bold: true,
+              fill: { color: c.accent }, align: 'center', valign: 'middle',
+              borderType: 'solid', borderColor: c.accentLight, borderPt: 0.5
+            }
+          }));
+          tableRows.push(headerRow);
+
+          // Data rows — all left-aligned, alternating shading
+          tbl.rows.forEach((row, ri) => {
+            const bgColor = ri % 2 === 0 ? 'FFFFFF' : (c.accentLight || 'F1F5F9');
+            const dataRow = row.map((cell, ci) => ({
+              text: String(cell),
+              options: {
+                fontSize: tableFontSize, fontFace: f.body.face, color: c.text,
+                fill: { color: bgColor }, align: 'left',
+                valign: 'middle', borderType: 'solid', borderColor: c.accentLight || 'E2E8F0',
+                borderPt: 0.5,
+                bold: ci === 0 && nCols > 1
+              }
+            }));
+            tableRows.push(dataRow);
+          });
+
+          // Column widths — proportional distribution
+          const colWidths = tbl.headers.map((h, i) => {
+            // Measure relative content width per column
+            const colChars = Math.max(
+              h.length,
+              ...tbl.rows.map(r => String(r[i] || '').length)
+            );
+            // First column gets slight boost for label-style tables
+            const boost = (i === 0 && nCols >= 3) ? 1.25 : 1.0;
+            return colChars * boost;
+          });
+          const totalWeight = colWidths.reduce((a, b) => a + b, 0);
+          const normalizedWidths = colWidths.map(w => (w / totalWeight) * tableW);
+
+          sl.addTable(tableRows, {
+            x: tableX, y: tableY, w: tableW,
+            colW: normalizedWidths,
+            rowH: [headerH, ...Array(tbl.rows.length).fill(rowH)],
+            border: { type: 'solid', pt: 0.5, color: c.accentLight || 'E2E8F0' },
+            autoPage: false
+          });
+
+          if (s.notes) sl.addNotes(s.notes);
+        }
+
+        // ================================================================
+        // EQUATION / PROBLEM SOLVING (structured panel)
+        // ================================================================
+        else if (s.equation) {
+          const eq = s.equation;
+
+          // --- Estimate total height to decide if we need to split ---
+          function estimateEquationHeight(eqSteps) {
+            let h = 0;
+            if (eq.expression) h += 0.7;
+            if (eq.label) h += 0.36;
+            if (eq.variables && eq.variables.length > 0) {
+              const nVars = eq.variables.length;
+              const maxRows = Math.ceil(nVars / (nVars >= 4 ? 2 : 1));
+              h += 0.08 + 0.28 + maxRows * 0.26 + 0.12;
+            }
+            if (eqSteps && eqSteps.length > 0) {
+              h += 0.06 + 0.32; // "Solution:" header
+              const CHAR_WIDTH_EQ = 0.58;
+              eqSteps.forEach(st => {
+                h += 0.26;            // step title
+                if (st.detail) {
+                  const isComp = /[\d×÷+−=₱$%]/.test(st.detail);
+                  const dfs = isComp ? 12 : sm;
+                  const detailTW = textW - 0.6;
+                  const dcpl = Math.floor(detailTW * POINTS_PER_INCH / (dfs * CHAR_WIDTH_EQ));
+                  const rawLines = Math.max(1, Math.ceil(st.detail.length / dcpl));
+                  const dlines = Math.ceil(rawLines * 1.35);
+                  const dlh = dfs * 1.2 / POINTS_PER_INCH;
+                  h += Math.max(0.32, dlines * dlh + 0.06) + 0.03;
+                }
+                h += 0.04;            // spacer
+              });
+            }
+            if (eq.answer) {
+              const aw = textW - 1.4;
+              const acpl = Math.floor(aw * POINTS_PER_INCH / (sf * 0.58));
+              const alines = Math.ceil(eq.answer.length / acpl);
+              h += 0.08 + Math.max(0.5, alines * sf * 1.3 / POINTS_PER_INCH + 0.12) + 0.04;
+            }
+            return h;
+          }
+
+          const eqTotalH = estimateEquationHeight(eq.steps);
+          const needsSplit = eqTotalH > bodyH && eq.steps && eq.steps.length >= 2;
+
+          // Split steps in half if content overflows
+          const stepsFirstSlide = needsSplit
+            ? eq.steps.slice(0, Math.ceil(eq.steps.length / 2))
+            : (eq.steps || []);
+          const stepsSecondSlide = needsSplit
+            ? eq.steps.slice(Math.ceil(eq.steps.length / 2))
+            : [];
+
+          // --- Render one equation slide ---
+          function renderEquationSlide(slideSteps, isContinuation) {
+            const sl = pres.addSlide({ masterName: 'CONTENT' });
+            renderContentChrome(sl);
+
+            const eqBodyY = bodyY;
+            let currentY = eqBodyY;
+
+            // Equation expression (only on first slide)
+            if (eq.expression && !isContinuation) {
+              sl.addShape(pres.ShapeType.rect, {
+                x: textX, y: currentY, w: textW, h: 0.55,
+                fill: { color: c.accentLight }, rectRadius: 0.05
+              });
+              sl.addText(eq.expression, {
+                x: textX + 0.2, y: currentY, w: textW - 0.4, h: 0.55,
+                fontSize: 20, fontFace: 'Consolas', color: c.accent, bold: true,
+                align: 'center', valign: 'middle'
+              });
+              currentY += 0.7;
+            }
+
+            // Label / formula name (only on first slide)
+            if (eq.label && !isContinuation) {
+              sl.addText(eq.label, {
+                x: textX + 0.3, y: currentY, w: textW - 0.6, h: 0.32,
+                fontSize: 12, fontFace: f.body.face, color: c.textLight,
+                align: 'center', valign: 'middle', italic: true
+              });
+              currentY += 0.36;
+            }
+
+            // Variables / legend (only on first slide)
+            if (eq.variables && eq.variables.length > 0 && !isContinuation) {
+              currentY += 0.08;
+              sl.addText('Where:', {
+                x: textX + 0.1, y: currentY, w: 1.0, h: 0.28,
+                fontSize: sm, fontFace: f.body.face, color: c.text, bold: true, valign: 'middle'
+              });
+
+              const nVars = eq.variables.length;
+              const useTwoCol = nVars >= 4;
+              const varGap = 0.15;
+              const varColW = useTwoCol ? (textW - 1.1 - varGap) / 2 : (textW - 1.1);
+              const varRowH = 0.26;
+              const maxRowsPerCol = Math.ceil(nVars / (useTwoCol ? 2 : 1));
+
+              eq.variables.forEach((v, i) => {
+                const col = useTwoCol ? (i < maxRowsPerCol ? 0 : 1) : 0;
+                const row = useTwoCol ? (i < maxRowsPerCol ? i : i - maxRowsPerCol) : i;
+                const vx = textX + 1.1 + col * (varColW + varGap);
+                const vy = currentY + row * varRowH;
+                const varText = `${v.symbol} = ${v.name}`;
+                sl.addText(varText, {
+                  x: vx, y: vy, w: varColW, h: varRowH,
+                  fontSize: 10, fontFace: 'Consolas', color: c.text,
+                  valign: 'middle', align: 'left'
+                });
+              });
+
+              currentY += maxRowsPerCol * varRowH + 0.12;
+            }
+
+            // Step-by-step solution
+            if (slideSteps && slideSteps.length > 0) {
+              currentY += 0.06;
+              const solutionLabel = isContinuation ? 'Solution (continued):' : 'Solution:';
+              sl.addText(solutionLabel, {
+                x: textX + 0.1, y: currentY, w: 3.0, h: 0.3,
+                fontSize: sf, fontFace: f.body.face, color: c.accent, bold: true, valign: 'middle'
+              });
+              currentY += 0.32;
+
+              slideSteps.forEach((st, i) => {
+                const stepNum = isContinuation
+                  ? (stepsFirstSlide.length + i + 1)
+                  : (i + 1);
+                const stepText = `Step ${stepNum}: ${st.step}`;
+                sl.addText(stepText, {
+                  x: textX + 0.2, y: currentY, w: textW - 0.4, h: 0.26,
+                  fontSize: sm, fontFace: f.body.face, color: c.accent, bold: true,
+                  valign: 'middle', align: 'left'
+                });
+                currentY += 0.26;
+
+                if (st.detail) {
+                  const isComputation = /[\d×÷+−=₱$%]/.test(st.detail);
+                  const detailFontSize = isComputation ? 12 : sm;
+                  const detailTextW = textW - 0.6;
+                  // Conservative estimate: Calibri at 14pt ≈ 95 chars/line on 11.5" width
+                  // Use charWidthRatio 0.58 (more conservative than 0.5 for body text)
+                  const CHAR_WIDTH_EQ = 0.58;
+                  const detailCharsPerLine = Math.floor(detailTextW * POINTS_PER_INCH / (detailFontSize * CHAR_WIDTH_EQ));
+                  const rawLines = Math.max(1, Math.ceil(st.detail.length / detailCharsPerLine));
+                  // Safety factor: PPTX renderers often wrap tighter than our formula predicts
+                  const detailLines = Math.ceil(rawLines * 1.35);
+                  const detailLineH = detailFontSize * 1.2 / POINTS_PER_INCH;
+                  const detailH = Math.max(0.32, detailLines * detailLineH + 0.06);
+                  sl.addText(st.detail, {
+                    x: textX + 0.4, y: currentY, w: detailTextW, h: detailH,
+                    fontSize: detailFontSize,
+                    fontFace: isComputation ? 'Consolas' : f.body.face,
+                    color: isComputation ? c.text : c.textLight,
+                    valign: 'top', align: 'left', wrap: true,
+                    italic: !isComputation
+                  });
+                  currentY += detailH + 0.03;
+                }
+
+                currentY += 0.04; // spacer between steps
+              });
+            }
+
+            // Final answer — only on the last slide (or single slide)
+            if (eq.answer && (!needsSplit || isContinuation)) {
+              currentY += 0.08;
+              // Dynamic height for answer text box
+              const answerW = textW - 1.4;
+              const answerFontSize = sf;
+              const answerCPL = Math.floor(answerW * POINTS_PER_INCH / (answerFontSize * 0.58));
+              const answerLines = Math.ceil(eq.answer.length / answerCPL);
+              const answerH = Math.max(0.5, answerLines * answerFontSize * 1.3 / POINTS_PER_INCH + 0.12);
+              sl.addShape(pres.ShapeType.rect, {
+                x: textX + 0.5, y: currentY, w: textW - 1.0, h: answerH,
+                fill: { color: c.accent }, rectRadius: 0.06
+              });
+              sl.addText(eq.answer, {
+                x: textX + 0.7, y: currentY, w: answerW, h: answerH,
+                fontSize: answerFontSize, fontFace: f.body.face, color: 'FFFFFF', bold: true,
+                align: 'center', valign: 'middle', wrap: true
+              });
+              currentY += answerH + 0.04;
+            }
+
+            return sl;
+          }
+
+          // Render first slide
+          const sl1 = renderEquationSlide(stepsFirstSlide, false);
+          if (s.notes) sl1.addNotes(s.notes);
+
+          // Render continuation slide if split
+          if (needsSplit) {
+            const sl2 = renderEquationSlide(stepsSecondSlide, true);
+            if (s.notes) sl2.addNotes(s.notes + ' (continued)');
+            console.log(`  Equation overflow: split ${eq.steps.length} steps across 2 slides (${stepsFirstSlide.length} + ${stepsSecondSlide.length})`);
+          }
+        }
+
+        // ================================================================
+        // STANDARD SINGLE-COLUMN (definition, explanation, examples,
+        //   steps, keyTerms, quote, classification, checklist, bullets,
+        //   stats, formula — any combination)
+        // ================================================================
+        else {
+          // Build bodyParts
+          const bodyParts = [];
+
+          // --- definition ---
+          if (s.definition) {
+            bodyParts.push(
+              { text: 'Definition: ', options: { ...labelOpts, breakLine: false } },
+              { text: s.definition, options: { ...defOpts, breakLine: true, paraSpaceAfter: 6 } }
+            );
+          }
+
+          // --- explanation ---
+          if (s.explanation) {
+            bodyParts.push(
+              { text: 'Explanation: ', options: { ...labelOpts, breakLine: false } },
+              { text: s.explanation, options: { ...defOpts, breakLine: true, paraSpaceAfter: 6 } }
+            );
+          }
+
+          // --- examples ---
+          if (s.examples && s.examples.length > 0) {
+            bodyParts.push(
+              { text: 'Example: ', options: { ...labelOpts, breakLine: true, paraSpaceAfter: 2 } }
+            );
+            s.examples.forEach((ex, i) => {
+              const hasAfter = (s.steps && s.steps.length > 0) || (s.keyTerms && s.keyTerms.length > 0) || (s.quote) || (s.classification && s.classification.length > 0) || (s.checklist && s.checklist.length > 0) || (s.bullets && s.bullets.length > 0);
+              const isLast = i === s.examples.length - 1 && !hasAfter;
+              bodyParts.push(
+                { text: ex, options: bulletOpts(sm, { breakLine: !isLast, paraSpaceAfter: isLast ? 10 : 2 }) }
+              );
+            });
+          }
+
+          // --- steps ---
+          if (s.steps && s.steps.length > 0) {
+            bodyParts.push(
+              { text: 'Process: ', options: { ...labelOpts, breakLine: true, paraSpaceAfter: 4 } }
+            );
+            s.steps.forEach((step, i) => {
+              const hasAfter = (s.keyTerms && s.keyTerms.length > 0) || (s.quote) || (s.classification && s.classification.length > 0) || (s.checklist && s.checklist.length > 0) || (s.bullets && s.bullets.length > 0);
+              const isLast = i === s.steps.length - 1 && !hasAfter;
+              bodyParts.push(
+                { text: `${i + 1}. ${step}`, options: bulletOpts(sf, { bullet: false, breakLine: !isLast, paraSpaceAfter: isLast ? 10 : 4 }) }
+              );
+            });
+          }
+
+          // --- keyTerms ---
+          if (s.keyTerms && s.keyTerms.length > 0) {
+            bodyParts.push(
+              { text: 'Key Terms: ', options: { ...labelOpts, breakLine: true, paraSpaceAfter: 4 } }
+            );
+            s.keyTerms.forEach((kt, i) => {
+              const hasAfter = (s.quote) || (s.classification && s.classification.length > 0) || (s.checklist && s.checklist.length > 0) || (s.bullets && s.bullets.length > 0);
+              const isLast = i === s.keyTerms.length - 1 && !hasAfter;
+              bodyParts.push(
+                { text: kt.term, options: { ...labelOpts, breakLine: false, paraSpaceAfter: 0 } },
+                { text: ` — ${kt.definition}`, options: { ...defOpts, breakLine: !isLast, paraSpaceAfter: isLast ? 10 : 4 } }
+              );
+            });
+          }
+
+          // --- quote ---
+          if (s.quote) {
+            const hasAfter = (s.classification && s.classification.length > 0) || (s.checklist && s.checklist.length > 0) || (s.bullets && s.bullets.length > 0);
+            bodyParts.push(
+              { text: `"${s.quote.text}"`, options: { ...defOpts, italic: true, breakLine: true, paraSpaceAfter: 2 } }
+            );
+            if (s.quote.attribution) {
+              bodyParts.push(
+                { text: `— ${s.quote.attribution}`, options: { fontSize: sm, fontFace: f.body.face, color: c.textLight, italic: true, align: 'right', breakLine: !hasAfter, paraSpaceAfter: hasAfter ? 10 : 0 } }
+              );
+            }
+          }
+
+          // --- classification ---
+          if (s.classification && s.classification.length > 0) {
+            s.classification.forEach((cat, i) => {
+              const hasAfter = (s.checklist && s.checklist.length > 0) || (s.bullets && s.bullets.length > 0);
+              const isLast = i === s.classification.length - 1 && !hasAfter;
+              bodyParts.push(
+                { text: `${i + 1}. ${cat.category}`, options: { ...labelOpts, breakLine: true, paraSpaceAfter: 1 } },
+                { text: cat.description, options: { ...defOpts, breakLine: !isLast, paraSpaceAfter: isLast ? 10 : 6 } }
+              );
+            });
+          }
+
+          // --- checklist ---
+          if (s.checklist && s.checklist.length > 0) {
+            const checkOpts = (sz, extra) => ({
+              fontSize: sz, fontFace: f.body.face, color: c.text, align: 'justify',
+              lineSpacingMultiple: 1.15, bullet: { code: '2713', color: c.accent },
+              ...extra
+            });
+            s.checklist.forEach((item, i) => {
+              const isLast = i === s.checklist.length - 1 && (!s.bullets || s.bullets.length === 0);
+              bodyParts.push(
+                { text: item, options: checkOpts(sf, { breakLine: !isLast, paraSpaceAfter: isLast ? 10 : 4 }) }
+              );
+            });
+          }
+
+          // --- bullet points ---
+          if (s.bullets && s.bullets.length > 0) {
+            s.bullets.forEach((b, i) => {
+              const isLast = i === s.bullets.length - 1;
+              bodyParts.push(
+                { text: b, options: { ...defOpts, breakLine: !isLast, paraSpaceAfter: isLast ? 0 : 6 } }
+              );
+            });
+          }
+
+          // --- Render slide(s), splitting if overflow ---
+          // Pre-compute extra heights so the overflow check uses the real available space
+          const statsH = (s.stats && s.stats.length > 0) ? 0.85 : 0;
+          const formulaExtraH = s.formula ? 0.7 : 0;
+          const availableBodyH = bodyH - statsH - formulaExtraH;
+
+          // Helper: render the chrome + optional stats strip + optional formula + body
+          const renderStandardSlide = (sl, parts) => {
+            renderContentChrome(sl);
+
+            // Stats callout strip
+            if (s.stats && s.stats.length > 0) {
+              const n = s.stats.length;
+              const gap = 0.2;
+              const statW = (textW - (n - 1) * gap) / n;
+              s.stats.forEach((stat, i) => {
+                const sx = textX + i * (statW + gap);
+                const sy = bodyY;
+                // Card background
+                sl.addShape(pres.ShapeType.rect, { x: sx, y: sy, w: statW, h: 0.75, fill: { color: c.accentLight }, rectRadius: 0.06 });
+                // Value
+                sl.addText(stat.value, { x: sx + 0.1, y: sy + 0.05, w: statW - 0.2, h: 0.42, fontSize: 22, fontFace: f.headline.face, color: c.accent, bold: true, align: 'center', valign: 'bottom' });
+                // Label
+                sl.addText(stat.label, { x: sx + 0.08, y: sy + 0.45, w: statW - 0.16, h: 0.25, fontSize: 9, fontFace: f.body.face, color: c.text, align: 'center', valign: 'top' });
+              });
+            }
+
+            // Formula (centered, after stats if present)
+            if (s.formula) {
+              const formulaY = bodyY + statsH;
+              sl.addText(s.formula.expression, {
+                x: textX, y: formulaY, w: textW, h: 0.42,
+                fontSize: 18, fontFace: 'Consolas', color: c.accent, bold: true, align: 'center', valign: 'middle'
+              });
+              if (s.formula.label) {
+                sl.addText(s.formula.label, {
+                  x: textX + 0.5, y: formulaY + 0.38, w: textW - 1.0, h: 0.32,
+                  fontSize: 11, fontFace: f.body.face, color: c.textLight, align: 'center', valign: 'top', italic: true
+                });
+              }
+            }
+
+            // Body text (shifted below stats/formula)
+            const finalBodyY = bodyY + statsH + formulaExtraH;
+            const finalBodyH = bodyH - statsH - formulaExtraH;
+            sl.addText(parts, { x: textX, y: finalBodyY, w: textW, h: finalBodyH, valign: 'top' });
+          };
+
+          if (contentFits(bodyParts, availableBodyH)) {
+            const sl = pres.addSlide({ masterName: 'CONTENT' });
+            renderStandardSlide(sl, bodyParts);
+            if (s.notes) sl.addNotes(s.notes);
+          } else {
+            const { first, second } = splitBodyParts(bodyParts);
+            const sl1 = pres.addSlide({ masterName: 'CONTENT' });
+            renderStandardSlide(sl1, first);
+            if (s.notes) sl1.addNotes(s.notes);
+            const sl2 = pres.addSlide({ masterName: 'CONTENT' });
+            renderStandardSlide(sl2, second);
+          }
+        }
+        break;
+      }
+
+      // ===================================================================
+      // TAKEAWAYS SLIDE
+      // ===================================================================
+      case 'takeaways': {
+        const sl = pres.addSlide({ masterName: 'CONTENT' });
+
+        // Headline
+        sl.addText(s.headline || 'Key Takeaways', {
+          x: 0.6, y: 0.5, w: slideW - 1.2, h: 0.65,
+          fontSize: f.headline.size, fontFace: f.headline.face,
+          color: c.text, bold: true, valign: 'middle'
+        });
+
+        // Accent underline
+        sl.addShape(pres.ShapeType.rect, {
+          x: 0.6, y: 1.2, w: 1.2, h: 0.04,
+          fill: { color: c.accent }
+        });
+
+        // Numbered takeaways with accent number badges
+        const items = s.bullets.map((b, i) => ({
+          text: `${i + 1}.  ${b}`,
+          options: {
+            fontSize: f.body.size,
+            fontFace: f.body.face,
+            color: c.text,
+            breakLine: i < s.bullets.length - 1,
+            bullet: false,
+            align: 'justify',
+            lineSpacingMultiple: 1.25,
+            paraSpaceAfter: 10
+          }
+        }));
+
+        sl.addText(items, {
+          x: 0.6, y: 1.6, w: slideW - 1.2, h: 5.0,
+          valign: 'top'
+        });
+
+        break;
+      }
+
+      default:
+        console.warn(`Unknown slide type: ${s.type}, skipping.`);
+    }
+  }
+
+  // --- Write output ---
+  try {
+    await pres.writeFile({ fileName: outFile });
+    console.log(`PPTX written: ${outFile} (${slides.length} slides)`);
+  } catch (e) {
+    console.error(`Failed to write ${outFile}: ${e.message}`);
+    process.exit(1);
+  }
+}
+
+buildSlides().catch(e => {
+  console.error('Generation failed:', e.message);
+  process.exit(1);
+});

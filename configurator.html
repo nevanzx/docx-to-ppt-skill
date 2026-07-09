@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DOCX-to-PPT Configurator</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: #1e1e2e; color: #cdd6f4; min-height: 100vh;
+  }
+  header {
+    background: #181825; padding: 16px 24px; border-bottom: 1px solid #313244;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  header h1 { font-size: 20px; font-weight: 600; }
+  header .path { font-size: 12px; color: #6c7086; }
+  .container { display: grid; grid-template-columns: 220px 1fr 260px; gap: 0; min-height: calc(100vh - 120px); }
+  .panel { padding: 20px; border-right: 1px solid #313244; }
+  .panel:last-child { border-right: none; }
+  .panel h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 1px; color: #a6adc8; margin-bottom: 16px; }
+  .preset-card {
+    background: #313244; border: 2px solid transparent; border-radius: 8px; padding: 12px;
+    margin-bottom: 10px; cursor: pointer; transition: border-color 0.15s;
+  }
+  .preset-card:hover { border-color: #6c7086; }
+  .preset-card.active { border-color: #89b4fa; }
+  .preset-card .name { font-weight: 600; font-size: 15px; margin-bottom: 4px; }
+  .preset-preview { display: flex; gap: 4px; margin-top: 8px; }
+  .preset-preview .swatch { width: 24px; height: 24px; border-radius: 4px; }
+  .form-group { margin-bottom: 16px; }
+  .form-group label { display: block; font-size: 13px; color: #a6adc8; margin-bottom: 6px; }
+  .form-group input[type="color"] { width: 40px; height: 32px; border: 1px solid #45475a; border-radius: 4px; cursor: pointer; background: transparent; padding: 2px; }
+  .form-group input[type="text"], .form-group input[type="number"], .form-group select {
+    width: 100%; padding: 8px 10px; background: #313244; border: 1px solid #45475a;
+    border-radius: 6px; color: #cdd6f4; font-size: 13px;
+  }
+  .form-group input[type="range"] { width: 100%; accent-color: #89b4fa; }
+  .form-row { display: flex; gap: 8px; align-items: center; }
+  .form-row .value { font-size: 12px; color: #a6adc8; min-width: 28px; text-align: right; }
+  .toggle { position: relative; display: inline-block; width: 44px; height: 24px; }
+  .toggle input { opacity: 0; width: 0; height: 0; }
+  .toggle .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background: #45475a; border-radius: 24px; transition: 0.2s; }
+  .toggle .slider::before { content: ""; position: absolute; height: 18px; width: 18px; left: 3px; bottom: 3px; background: #cdd6f4; border-radius: 50%; transition: 0.2s; }
+  .toggle input:checked + .slider { background: #89b4fa; }
+  .toggle input:checked + .slider::before { transform: translateX(20px); }
+  footer {
+    background: #181825; padding: 16px 24px; border-top: 1px solid #313244;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .btn { padding: 10px 20px; border-radius: 6px; border: none; font-size: 14px; font-weight: 600; cursor: pointer; transition: background 0.15s; }
+  .btn-primary { background: #89b4fa; color: #1e1e2e; }
+  .btn-primary:hover { background: #b4d0fb; }
+  .btn-ghost { background: transparent; color: #a6adc8; }
+  .btn-ghost:hover { color: #cdd6f4; }
+</style>
+</head>
+<body>
+<header>
+  <h1>DOCX-to-PPT Configurator</h1>
+  <span class="path" id="configPath"></span>
+</header>
+
+<div class="container">
+  <!-- Left: Theme Presets -->
+  <div class="panel">
+    <h2>Theme Preset</h2>
+    <div id="presets"></div>
+  </div>
+
+  <!-- Center: Customization -->
+  <div class="panel">
+    <h2>Colors</h2>
+    <div class="form-group"><label>Background</label><input type="color" id="colorBg" value="#FFFFFF"></div>
+    <div class="form-group"><label>Accent</label><input type="color" id="colorAccent" value="#2563EB"></div>
+    <div class="form-group"><label>Text</label><input type="color" id="colorText" value="#1F2937"></div>
+    <div class="form-group"><label>Section Background</label><input type="color" id="colorSectionBg" value="#2563EB"></div>
+    <div class="form-group"><label>Section Text</label><input type="color" id="colorSectionText" value="#FFFFFF"></div>
+
+    <h2 style="margin-top:20px;">Fonts</h2>
+    <div class="form-group">
+      <label>Font Family</label>
+      <select id="fontFace">
+        <option value="Calibri">Calibri</option>
+        <option value="Arial">Arial</option>
+        <option value="Times New Roman">Times New Roman</option>
+        <option value="Segoe UI">Segoe UI</option>
+        <option value="Tahoma">Tahoma</option>
+        <option value="Verdana">Verdana</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label>Title Size</label>
+      <div class="form-row"><input type="range" id="fontTitle" min="36" max="48" value="40"><span class="value" id="fontTitleVal">40</span></div>
+    </div>
+    <div class="form-group">
+      <label>Headline Size</label>
+      <div class="form-row"><input type="range" id="fontHeadline" min="24" max="32" value="28"><span class="value" id="fontHeadlineVal">28</span></div>
+    </div>
+    <div class="form-group">
+      <label>Body Size</label>
+      <div class="form-row"><input type="range" id="fontBody" min="14" max="20" value="16"><span class="value" id="fontBodyVal">16</span></div>
+    </div>
+
+    <h2 style="margin-top:20px;">Layout</h2>
+    <div class="form-group">
+      <label>Slide Dimensions</label>
+      <select id="layout">
+        <option value="16x9">16:9 (Widescreen)</option>
+        <option value="4x3">4:3 (Standard)</option>
+      </select>
+    </div>
+  </div>
+
+  <!-- Right: Extras -->
+  <div class="panel">
+    <h2>Images</h2>
+    <div class="form-group">
+      <label class="toggle"><input type="checkbox" id="imagesEnabled"><span class="slider"></span></label>
+      <span style="margin-left:8px;font-size:13px;">Enable images</span>
+    </div>
+    <div class="form-group" id="pexelsGroup" style="display:none;">
+      <label>Pexels API Key</label>
+      <input type="text" id="pexelsKey" placeholder="Enter your Pexels API key">
+    </div>
+
+    <h2 style="margin-top:20px;">Branding</h2>
+    <div class="form-group">
+      <label>Company Logo (base64 or URL)</label>
+      <input type="text" id="logo" placeholder="https://example.com/logo.png or data:image/png;base64,...">
+    </div>
+
+    <h2 style="margin-top:20px;">Limits</h2>
+    <div class="form-group">
+      <label>Max Slides</label>
+      <input type="number" id="maxSlides" value="0" min="0" placeholder="0 = auto">
+    </div>
+  </div>
+</div>
+
+<footer>
+  <button class="btn btn-ghost" id="resetBtn">Reset to Defaults</button>
+  <button class="btn btn-primary" id="saveBtn">Save & Close</button>
+</footer>
+
+<script>
+// Theme presets
+const PRESETS = {
+  light: {
+    name: 'Light', colors: { bg: 'FFFFFF', accent: '2563EB', text: '1F2937', sectionBg: '2563EB', sectionText: 'FFFFFF' },
+    fonts: { face: 'Calibri', title: 40, headline: 28, body: 16 }
+  },
+  dark: {
+    name: 'Dark', colors: { bg: '1E1E2E', accent: '89B4FA', text: 'CDD6F4', sectionBg: '313244', sectionText: 'CDD6F4' },
+    fonts: { face: 'Segoe UI', title: 40, headline: 28, body: 16 }
+  },
+  corporate: {
+    name: 'Corporate', colors: { bg: 'FFFFFF', accent: '1D4ED8', text: '111827', sectionBg: '1D4ED8', sectionText: 'FFFFFF' },
+    fonts: { face: 'Arial', title: 42, headline: 28, body: 16 }
+  },
+  minimal: {
+    name: 'Minimal', colors: { bg: 'FAFAFA', accent: '404040', text: '262626', sectionBg: '404040', sectionText: 'FAFAFA' },
+    fonts: { face: 'Calibri', title: 36, headline: 24, body: 14 }
+  }
+};
+
+const DEFAULTS = PRESETS.light;
+let activePreset = 'light';
+let basePreset = 'light';  // tracks the preset originally loaded, even after customization
+
+// DOM refs
+const els = {
+  colorBg: document.getElementById('colorBg'),
+  colorAccent: document.getElementById('colorAccent'),
+  colorText: document.getElementById('colorText'),
+  colorSectionBg: document.getElementById('colorSectionBg'),
+  colorSectionText: document.getElementById('colorSectionText'),
+  fontFace: document.getElementById('fontFace'),
+  fontTitle: document.getElementById('fontTitle'),
+  fontHeadline: document.getElementById('fontHeadline'),
+  fontBody: document.getElementById('fontBody'),
+  layout: document.getElementById('layout'),
+  imagesEnabled: document.getElementById('imagesEnabled'),
+  pexelsKey: document.getElementById('pexelsKey'),
+  logo: document.getElementById('logo'),
+  maxSlides: document.getElementById('maxSlides'),
+  pexelsGroup: document.getElementById('pexelsGroup')
+};
+
+function applyPreset(key) {
+  const p = PRESETS[key];
+  activePreset = key;
+  basePreset = key;  // remember the base even after customization
+  els.colorBg.value = '#' + p.colors.bg;
+  els.colorAccent.value = '#' + p.colors.accent;
+  els.colorText.value = '#' + p.colors.text;
+  els.colorSectionBg.value = '#' + p.colors.sectionBg;
+  els.colorSectionText.value = '#' + p.colors.sectionText;
+  els.fontFace.value = p.fonts.face;
+  els.fontTitle.value = p.fonts.title; document.getElementById('fontTitleVal').textContent = p.fonts.title;
+  els.fontHeadline.value = p.fonts.headline; document.getElementById('fontHeadlineVal').textContent = p.fonts.headline;
+  els.fontBody.value = p.fonts.body; document.getElementById('fontBodyVal').textContent = p.fonts.body;
+  renderPresets();
+}
+
+function renderPresets() {
+  const container = document.getElementById('presets');
+  container.innerHTML = Object.entries(PRESETS).map(([key, p]) => `
+    <div class="preset-card ${key === activePreset ? 'active' : ''}" onclick="applyPreset('${key}')">
+      <div class="name">${p.name}</div>
+      <div class="preset-preview">
+        <div class="swatch" style="background:#${p.colors.bg};border:1px solid #45475a;"></div>
+        <div class="swatch" style="background:#${p.colors.accent};"></div>
+        <div class="swatch" style="background:#${p.colors.text};"></div>
+      </div>
+    </div>
+  `).join('');
+}
+
+function getConfig() {
+  return {
+    theme: basePreset,
+    colors: {
+      background: els.colorBg.value.replace('#', ''),
+      accent: els.colorAccent.value.replace('#', ''),
+      text: els.colorText.value.replace('#', ''),
+      sectionBg: els.colorSectionBg.value.replace('#', ''),
+      sectionText: els.colorSectionText.value.replace('#', '')
+    },
+    fonts: {
+      title: { face: els.fontFace.value, size: parseInt(els.fontTitle.value) },
+      headline: { face: els.fontFace.value, size: parseInt(els.fontHeadline.value) },
+      body: { face: els.fontFace.value, size: parseInt(els.fontBody.value) }
+    },
+    layout: els.layout.value,
+    images: {
+      enabled: els.imagesEnabled.checked,
+      pexelsKey: els.pexelsKey.value
+    },
+    logo: els.logo.value || null,
+    maxSlides: parseInt(els.maxSlides.value) || 0
+  };
+}
+
+function setConfig(cfg) {
+  if (!cfg || !cfg.colors) return;
+  els.colorBg.value = '#' + cfg.colors.background;
+  els.colorAccent.value = '#' + cfg.colors.accent;
+  els.colorText.value = '#' + cfg.colors.text;
+  els.colorSectionBg.value = '#' + (cfg.colors.sectionBg || cfg.colors.accent);
+  els.colorSectionText.value = '#' + (cfg.colors.sectionText || 'FFFFFF');
+  if (cfg.fonts) {
+    els.fontFace.value = cfg.fonts.title?.face || cfg.fonts.headline?.face || 'Calibri';
+    els.fontTitle.value = cfg.fonts.title?.size || 40;
+    els.fontHeadline.value = cfg.fonts.headline?.size || 28;
+    els.fontBody.value = cfg.fonts.body?.size || 16;
+  }
+  document.getElementById('fontTitleVal').textContent = els.fontTitle.value;
+  document.getElementById('fontHeadlineVal').textContent = els.fontHeadline.value;
+  document.getElementById('fontBodyVal').textContent = els.fontBody.value;
+  els.layout.value = cfg.layout || '16x9';
+  if (cfg.images) {
+    els.imagesEnabled.checked = cfg.images.enabled;
+    els.pexelsKey.value = cfg.images.pexelsKey || '';
+    els.pexelsGroup.style.display = cfg.images.enabled ? 'block' : 'none';
+  }
+  els.logo.value = cfg.logo || '';
+  els.maxSlides.value = cfg.maxSlides || 0;
+  activePreset = cfg.theme && PRESETS[cfg.theme] ? cfg.theme : '';
+  basePreset = cfg.theme || 'light';
+  renderPresets();
+}
+
+// Event listeners
+els.imagesEnabled.addEventListener('change', () => {
+  els.pexelsGroup.style.display = els.imagesEnabled.checked ? 'block' : 'none';
+});
+
+['fontTitle', 'fontHeadline', 'fontBody'].forEach(id => {
+  els[id].addEventListener('input', () => {
+    document.getElementById(id + 'Val').textContent = els[id].value;
+    activePreset = ''; // custom override
+    renderPresets();
+  });
+});
+
+// Any manual color/font change = custom, not a preset
+document.querySelectorAll('input[type="color"], select').forEach(el => {
+  el.addEventListener('change', () => { activePreset = ''; renderPresets(); });
+});
+
+// Save
+document.getElementById('saveBtn').addEventListener('click', async () => {
+  const config = getConfig();
+  try {
+    const resp = await fetch('/save-config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(config)
+    });
+    const result = await resp.json();
+    if (result.ok) {
+      document.body.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:100vh;flex-direction:column;">
+        <div style="font-size:48px;margin-bottom:16px;">&#10003;</div>
+        <h1>Config Saved</h1>
+        <p style="color:#a6adc8;margin-top:8px;">${result.path}</p>
+        <p style="color:#6c7086;margin-top:4px;">You can close this tab now.</p>
+      </div>`;
+    } else {
+      alert('Save failed. Check the server console.');
+    }
+  } catch (err) {
+    alert('Save failed: ' + err.message);
+  }
+});
+
+// Reset
+document.getElementById('resetBtn').addEventListener('click', () => applyPreset('light'));
+
+// Init — load existing config if available
+(async () => {
+  try {
+    const resp = await fetch('/current-config');
+    const cfg = await resp.json();
+    if (cfg && cfg.colors) setConfig(cfg);
+    else applyPreset('light');
+    if (cfg && cfg.path) document.getElementById('configPath').textContent = cfg.path;
+  } catch (e) {
+    applyPreset('light');
+  }
+  renderPresets();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "name": "docx-to-ppt-skill",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Claude Code skill: convert DOCX to PowerPoint via PptxGenJS",
+  "dependencies": {
+    "express": "^4.21.0",
+    "mammoth": "^1.8.0",
+    "pptxgenjs": "^3.12.0"
+  }
+}
