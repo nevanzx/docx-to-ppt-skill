@@ -679,6 +679,39 @@ async function buildSlides() {
         // TWO-COLUMN: comparison
         // ================================================================
         if (s.comparison) {
+          if (theme) {
+            const sl = pres.addSlide({ masterName: 'CONTENT' });
+            renderContentChrome(sl);
+            const gap = 0.3;
+            const colW = (textW - gap) / 2;
+            const sides = [
+              { side: s.comparison.left, fillKey: null, index: 0 },
+              { side: s.comparison.right, fillKey: null, index: 1 }
+            ];
+            sides.forEach(({ side, index }, i) => {
+              const x = textX + i * (colW + gap);
+              const a = rtheme.accentAt(theme, index);
+              rtheme.drawTablet(sl, pres, theme, { x, y: bodyY, w: colW, h: bodyH, fill: a.fill });
+              sl.addText(rtheme.upper(side.heading, theme.type.cardHeadline.upper), {
+                x: x + 0.22, y: bodyY + 0.2, w: colW - 0.44, h: 0.6,
+                fontFace: rtheme.faceFor(theme, 'cardHeadline', theme.type.cardHeadline.size),
+                fontSize: theme.type.cardHeadline.size, bold: true, color: a.ink,
+                valign: 'top', margin: 0
+              });
+              const pts = side.points.map((p, j) => ({
+                text: p,
+                options: {
+                  fontFace: theme.fonts.body.face, fontSize: theme.type.cardBody.size,
+                  color: a.ink, bullet: { code: '25CF', color: a.ink },
+                  breakLine: j < side.points.length - 1, paraSpaceAfter: 6,
+                  lineSpacingMultiple: 1.25
+                }
+              }));
+              sl.addText(pts, { x: x + 0.24, y: bodyY + 0.85, w: colW - 0.48, h: bodyH - 1.05, valign: 'top' });
+            });
+            if (s.notes) sl.addNotes(s.notes);
+            break;
+          }
           const sl = pres.addSlide({ masterName: 'CONTENT' });
           renderContentChrome(sl);
 
@@ -722,6 +755,41 @@ async function buildSlides() {
         // TWO-COLUMN: prosCons
         // ================================================================
         else if (s.prosCons) {
+          if (theme) {
+            const sl = pres.addSlide({ masterName: 'CONTENT' });
+            renderContentChrome(sl);
+            const gap = 0.3;
+            const colW = (textW - gap) / 2;
+            const sides = [
+              { heading: 'Pros / Advantages', points: s.prosCons.pros, fillKey: 'teal', index: 0 },
+              { heading: 'Cons / Disadvantages', points: s.prosCons.cons, fillKey: 'magenta', index: 1 }
+            ];
+            sides.forEach(({ heading, points, fillKey, index }, i) => {
+              const x = textX + i * (colW + gap);
+              const a = rtheme.accentAt(theme, index);
+              const fill = (theme.colors.palette && theme.colors.palette[fillKey]) || a.fill;
+              const ink = (theme.colors.paletteInk && theme.colors.paletteInk[fillKey]) || a.ink;
+              rtheme.drawTablet(sl, pres, theme, { x, y: bodyY, w: colW, h: bodyH, fill });
+              sl.addText(rtheme.upper(heading, theme.type.cardHeadline.upper), {
+                x: x + 0.22, y: bodyY + 0.2, w: colW - 0.44, h: 0.6,
+                fontFace: rtheme.faceFor(theme, 'cardHeadline', theme.type.cardHeadline.size),
+                fontSize: theme.type.cardHeadline.size, bold: true, color: ink,
+                valign: 'top', margin: 0
+              });
+              const pts = points.map((p, j) => ({
+                text: p,
+                options: {
+                  fontFace: theme.fonts.body.face, fontSize: theme.type.cardBody.size,
+                  color: ink, bullet: { code: '25CF', color: ink },
+                  breakLine: j < points.length - 1, paraSpaceAfter: 6,
+                  lineSpacingMultiple: 1.25
+                }
+              }));
+              sl.addText(pts, { x: x + 0.24, y: bodyY + 0.85, w: colW - 0.48, h: bodyH - 1.05, valign: 'top' });
+            });
+            if (s.notes) sl.addNotes(s.notes);
+            break;
+          }
           const sl = pres.addSlide({ masterName: 'CONTENT' });
           renderContentChrome(sl);
 
@@ -766,6 +834,38 @@ async function buildSlides() {
         // VERTICAL TIMELINE
         // ================================================================
         else if (s.timeline && s.timeline.length > 0) {
+          if (theme) {
+            const sl = pres.addSlide({ masterName: 'CONTENT' });
+            renderContentChrome(sl);
+            const entries = s.timeline;
+            const stepH = Math.min(1.05, (bodyH - 0.2) / entries.length);
+            const lineX = textX + 1.55;
+            sl.addShape(pres.ShapeType.rect, {
+              x: lineX, y: bodyY + 0.1, w: 0.02,
+              h: stepH * (entries.length - 1) + 0.25,
+              fill: { color: theme.colors.ink }
+            });
+            entries.forEach((e, i) => {
+              const y = bodyY + i * stepH;
+              const a = rtheme.accentAt(theme, i);
+              sl.addShape(pres.ShapeType.ellipse, { x: lineX - 0.07, y: y + 0.16, w: 0.16, h: 0.16, fill: { color: a.fill } });
+              sl.addText(rtheme.upper(e.date, true), {
+                x: textX, y: y + 0.1, w: 1.35, h: 0.3,
+                fontFace: theme.fonts.display.face, fontSize: theme.type.numeral.size - 34,
+                bold: true, color: theme.colors.ink, align: 'right', valign: 'middle', margin: 0
+              });
+              rtheme.drawTablet(sl, pres, theme, {
+                x: lineX + 0.28, y, w: textW - 1.9, h: stepH - 0.08, fill: theme.colors.paper
+              });
+              sl.addText(e.description, {
+                x: lineX + 0.5, y: y + 0.1, w: textW - 2.34, h: stepH - 0.28,
+                fontFace: theme.fonts.body.face, fontSize: theme.type.cardBody.size,
+                color: theme.colors.ink, valign: 'top', margin: 0, lineSpacingMultiple: 1.25
+              });
+            });
+            if (s.notes) sl.addNotes(s.notes);
+            break;
+          }
           const sl = pres.addSlide({ masterName: 'CONTENT' });
           renderContentChrome(sl);
 
@@ -1190,6 +1290,38 @@ async function buildSlides() {
         //   stats, formula — any combination)
         // ================================================================
         else {
+          if (theme && (s.steps || s.keyTerms || s.classification)) {
+            const items = s.steps
+              ? s.steps.map((t, i) => ({ numeral: String(i + 1).padStart(2, '0'), headline: '', body: t }))
+              : s.keyTerms
+                ? s.keyTerms.map((k, i) => ({ numeral: String(i + 1).padStart(2, '0'), headline: k.term, body: k.definition }))
+                : s.classification.map((c, i) => ({ numeral: String(i + 1).padStart(2, '0'), headline: c.category, body: c.description }));
+
+            const sl = pres.addSlide({ masterName: 'CONTENT' });
+            renderContentChrome(sl);
+            const n = items.length;
+            const gap = 0.22;
+            if (n <= 4) {
+              const cardW = (textW - gap * (n - 1)) / n;
+              items.forEach((it, i) => {
+                rtheme.drawCard(sl, pres, theme, {
+                  x: textX + i * (cardW + gap), y: bodyY, w: cardW, h: bodyH,
+                  index: i, numeral: it.numeral, headline: it.headline, body: it.body
+                });
+              });
+            } else {
+              const cardH = Math.min(1.15, (bodyH - gap * (n - 1)) / n);
+              items.forEach((it, i) => {
+                const y = bodyY + i * (cardH + gap);
+                rtheme.drawCard(sl, pres, theme, {
+                  x: textX, y, w: textW, h: cardH, index: i,
+                  numeral: it.numeral, headline: it.headline, body: it.body
+                });
+              });
+            }
+            if (s.notes) sl.addNotes(s.notes);
+            break;
+          }
           // Build bodyParts
           const bodyParts = [];
 
