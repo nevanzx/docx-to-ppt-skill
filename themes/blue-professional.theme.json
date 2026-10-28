@@ -1,0 +1,90 @@
+{
+  "slug": "blue-professional",
+  "name": "Blue Professional",
+  "tagline": "Cream paper background with electric cobalt blue accents; clean modern professional.",
+  "credit": "Distilled from zarazhangrui/beautiful-html-templates (MIT)",
+  "colors": {
+    "background": "FDFAE7",
+    "paper": "FDFAE7",
+    "ink": "111111",
+    "text": "111111",
+    "textLight": "6B6B6B",
+    "accent": "1E2BFA",
+    "accentLight": "FDFAE7",
+    "sectionBg": "FDFAE7",
+    "sectionText": "111111",
+    "palette": {
+      "positive": "059669",
+      "negative": "DC2626"
+    },
+    "paletteInk": {}
+  },
+  "fonts": {
+    "display": {
+      "face": "Space Grotesk"
+    },
+    "condensed": {
+      "face": "Space Grotesk"
+    },
+    "body": {
+      "face": "Inter"
+    }
+  },
+  "type": {
+    "title": {
+      "size": 46,
+      "upper": false
+    },
+    "sectionNum": {
+      "size": 120
+    },
+    "section": {
+      "size": 38,
+      "upper": false
+    },
+    "headline": {
+      "size": 28,
+      "upper": false
+    },
+    "cardHeadline": {
+      "size": 16,
+      "upper": false
+    },
+    "body": {
+      "size": 14
+    },
+    "cardBody": {
+      "size": 11.5
+    },
+    "eyebrow": {
+      "size": 10,
+      "upper": true,
+      "charSpacing": 1.6
+    },
+    "footer": {
+      "size": 8,
+      "upper": true,
+      "charSpacing": 1.6
+    },
+    "numeral": {
+      "size": 48
+    },
+    "bigNumeral": {
+      "size": 64
+    }
+  },
+  "chrome": {
+    "preset": "generic",
+    "accentCycle": [
+      "accent"
+    ],
+    "radius": 0.12,
+    "hairline": 1.5,
+    "margins": {
+      "x": 0.45,
+      "top": 0.35,
+      "bottom": 0.3
+    },
+    "pageNumbers": true
+  }
+}

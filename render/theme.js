@@ -7,6 +7,14 @@ function upper(text, on) {
   return on === false ? String(text) : String(text).toUpperCase();
 }
 
+function paletteColor(theme, preferred) {
+  const palette = theme.colors && theme.colors.palette;
+  const cycle = (theme.chrome && theme.chrome.accentCycle) || [];
+  if (palette && palette[preferred]) return palette[preferred];
+  if (palette && cycle[0] && palette[cycle[0]]) return palette[cycle[0]];
+  return theme.colors.accent;
+}
+
 function accentAt(theme, i) {
   const keys = (theme.chrome && theme.chrome.accentCycle) || [];
   if (keys.length === 0) {
@@ -39,7 +47,7 @@ function drawChrome(sl, pres, theme, ctx) {
     sl.addText(upper(eyebrow, T.eyebrow.upper), {
       x: m.x, y: m.top, w: slideW - 2 * m.x - 3.4, h: 0.24,
       fontFace: theme.fonts.condensed.face, fontSize: T.eyebrow.size, bold: true,
-      color: (C.palette && C.palette.orange) || C.accent,
+      color: paletteColor(theme, 'orange'),
       charSpacing: T.eyebrow.charSpacing, valign: 'middle', margin: 0
     });
   }
@@ -162,4 +170,4 @@ function drawCard(sl, pres, theme, o) {
   }
 }
 
-module.exports = { upper, accentAt, faceFor, drawChrome, drawCounter, drawTablet, drawNumeral, drawCard };
+module.exports = { upper, paletteColor, accentAt, faceFor, drawChrome, drawCounter, drawTablet, drawNumeral, drawCard };

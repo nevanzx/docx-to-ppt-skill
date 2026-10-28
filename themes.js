@@ -2,6 +2,8 @@
 const fs = require('fs');
 const path = require('path');
 
+const DEFAULT_MARGINS = { x: 0.45, top: 0.35, bottom: 0.30 };
+
 const BUILTINS = {
   'stencil-tablet': {
     slug: 'stencil-tablet',
@@ -55,27 +57,103 @@ const BUILTINS = {
   }
 };
 
-function listThemes() {
-  const all = { ...BUILTINS };
-  const dir = path.join(__dirname, 'themes');
-  if (fs.existsSync(dir)) {
-    for (const name of fs.readdirSync(dir)) {
-      if (!name.endsWith('.theme.json')) continue;
-      try {
-        const t = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf-8'));
-        if (!t || !t.slug) { console.warn(`Skipping ${name}: missing slug.`); continue; }
-        if (all[t.slug]) { console.warn(`Skipping ${name}: slug "${t.slug}" shadows a built-in.`); continue; }
-        all[t.slug] = t;
-      } catch (e) {
-        console.warn(`Skipping ${name}: ${e.message}`);
-      }
+function hasOwn(obj, key) {
+  return Object.prototype.hasOwnProperty.call(obj, key);
+}
+
+function normalizeTheme(t) {
+  if (!t || typeof t !== 'object' || Array.isArray(t)) {
+    return { error: 'not a JSON object' };
+  }
+  if (typeof t.slug !== 'string' || !t.slug.trim()) {
+    return { error: 'missing "slug"' };
+  }
+  if (['__proto__', 'constructor', 'prototype'].includes(t.slug)) {
+    return { error: `reserved slug "${t.slug}"` };
+  }
+  for (const key of ['colors', 'fonts', 'type', 'chrome']) {
+    if (!t[key] || typeof t[key] !== 'object') {
+      return { error: `missing "${key}"` };
     }
+  }
+  for (const key of ['background', 'text', 'accent']) {
+    if (typeof t.colors[key] !== 'string' || !t.colors[key].trim()) {
+      return { error: `missing "colors.${key}"` };
+    }
+  }
+  for (const key of ['display', 'condensed', 'body']) {
+    if (!t.fonts[key] || typeof t.fonts[key].face !== 'string' || !t.fonts[key].face.trim()) {
+      return { error: `missing "fonts.${key}.face"` };
+    }
+  }
+
+  const chrome = t.chrome;
+  if (!chrome.preset) chrome.preset = 'generic';
+  if (!Array.isArray(chrome.accentCycle) || chrome.accentCycle.length === 0) {
+    const paletteKeys = Object.keys(t.colors.palette || {});
+    chrome.accentCycle = paletteKeys.length ? paletteKeys : ['accent'];
+  }
+  const margins = chrome.margins && typeof chrome.margins === 'object' ? chrome.margins : {};
+  chrome.margins = {
+    x: typeof margins.x === 'number' ? margins.x : DEFAULT_MARGINS.x,
+    top: typeof margins.top === 'number' ? margins.top : DEFAULT_MARGINS.top,
+    bottom: typeof margins.bottom === 'number' ? margins.bottom : DEFAULT_MARGINS.bottom
+  };
+  if (typeof chrome.radius !== 'number') chrome.radius = 0.12;
+  if (typeof chrome.hairline !== 'number') chrome.hairline = 1.5;
+  if (typeof chrome.pageNumbers !== 'boolean') chrome.pageNumbers = true;
+
+  return { theme: t };
+}
+
+function listThemes() {
+  const all = Object.assign(Object.create(null), BUILTINS);
+  const sources = Object.create(null);
+  for (const slug of Object.keys(all)) sources[slug] = 'built-in';
+
+  const dir = path.join(__dirname, 'themes');
+  let names;
+  try {
+    if (!fs.existsSync(dir)) return all;
+    names = fs.readdirSync(dir).sort();
+  } catch (e) {
+    console.warn(`Could not read theme directory "${dir}": ${e.message}`);
+    return all;
+  }
+
+  for (const name of names) {
+    if (!name.endsWith('.theme.json')) continue;
+    let t;
+    try {
+      t = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf-8'));
+    } catch (e) {
+      console.warn(`Skipping ${name}: ${e.message}`);
+      continue;
+    }
+    const normalized = normalizeTheme(t);
+    if (normalized.error) {
+      console.warn(`Skipping ${name}: ${normalized.error}.`);
+      continue;
+    }
+    const theme = normalized.theme;
+    if (hasOwn(all, theme.slug)) {
+      if (sources[theme.slug] === 'built-in') {
+        console.warn(`Skipping ${name}: slug "${theme.slug}" shadows a built-in theme.`);
+      } else {
+        console.warn(`Skipping ${name}: slug "${theme.slug}" duplicates ${sources[theme.slug]}; keeping ${sources[theme.slug]} (first in sorted filename order).`);
+      }
+      continue;
+    }
+    all[theme.slug] = theme;
+    sources[theme.slug] = name;
   }
   return all;
 }
 
 function getTheme(slug) {
-  return listThemes()[slug];
+  if (typeof slug !== 'string' || !slug) return undefined;
+  const all = listThemes();
+  return hasOwn(all, slug) ? all[slug] : undefined;
 }
 
 module.exports = { listThemes, getTheme, BUILTINS };

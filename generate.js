@@ -11,7 +11,8 @@ const specPath = args.find(a => !a.startsWith('--'));
 const configPath = args.includes('--config') ? args[args.indexOf('--config') + 1] : 'config.json';
 const outputPath = args.includes('--output') ? args[args.indexOf('--output') + 1] : null;
 const slidesFilter = args.includes('--slides') ? args[args.indexOf('--slides') + 1] : null;
-const themeArg = args.includes('--theme') ? args[args.indexOf('--theme') + 1] : null;
+const themeIdx = args.indexOf('--theme');
+const themeArg = themeIdx >= 0 ? args[themeIdx + 1] : null;
 
 const { listThemes, getTheme } = require('./themes');
 const os = require('os');
@@ -25,6 +26,11 @@ if (args.includes('--list-themes')) {
 }
 
 if (!specPath) {
+  console.error('Usage: node generate.js <spec.json> --config <config.json> --output <output.pptx> [--theme <slug>] [--slides N-M] [--list-themes]');
+  process.exit(1);
+}
+
+if (themeIdx >= 0 && (!themeArg || themeArg.startsWith('--'))) {
   console.error('Usage: node generate.js <spec.json> --config <config.json> --output <output.pptx> [--theme <slug>] [--slides N-M] [--list-themes]');
   process.exit(1);
 }
@@ -330,9 +336,9 @@ const c = theme
     };
 const f = theme
   ? {
-      title: { face: theme.fonts.display.face, size: theme.type.title.size },
-      headline: { face: theme.fonts.display.face, size: theme.type.headline.size },
-      body: { face: theme.fonts.body.face, size: theme.type.body.size }
+      title: { face: theme.fonts.display.face, size: (theme.type.title || {}).size || 46 },
+      headline: { face: theme.fonts.display.face, size: (theme.type.headline || {}).size || 28 },
+      body: { face: theme.fonts.body.face, size: (theme.type.body || {}).size || 14 }
     }
   : config.fonts;
 
@@ -607,7 +613,7 @@ async function buildSlides() {
           sl.background = { color: theme.colors.background };
           sl.addShape(pres.ShapeType.roundRect, {
             x, y: top + 0.05, w: 0.56, h: 0.56,
-            fill: { color: theme.colors.palette.orange }, rectRadius: 0.11
+            fill: { color: rtheme.paletteColor(theme, 'orange') }, rectRadius: 0.11
           });
           sl.addText(rtheme.upper(s.headline, titleType.upper), {
             x, y: 1.55, w: slideW - 2 * x, h: 2.6,
@@ -1001,11 +1007,11 @@ async function buildSlides() {
           sl.addText('\u201C', hasBullets ? {
             x: textX + 0.3, y: bodyY + 0.1, w: 2.0, h: 1.7,
             fontFace: theme.fonts.display.face, fontSize: 120, bold: true,
-            color: theme.colors.palette.magenta, transparency: 25, margin: 0
+            color: rtheme.paletteColor(theme, 'magenta'), transparency: 25, margin: 0
           } : {
             x: textX + 0.3, y: bodyY - 0.35, w: 2.4, h: 2.2,
             fontFace: theme.fonts.display.face, fontSize: 200, bold: true,
-            color: theme.colors.palette.magenta, transparency: 25, margin: 0
+            color: rtheme.paletteColor(theme, 'magenta'), transparency: 25, margin: 0
           });
           sl.addText(s.quote.text, {
             x: textX + 0.9, y: bodyY + 0.55, w: textW - 1.8,
@@ -1027,7 +1033,7 @@ async function buildSlides() {
               text: b,
               options: {
                 fontFace: theme.fonts.body.face, fontSize: 12, color: theme.colors.ink,
-                bullet: { code: '25CF', color: theme.colors.palette.sienna },
+                bullet: { code: '25CF', color: rtheme.paletteColor(theme, 'sienna') },
                 breakLine: i < s.bullets.length - 1,
                 paraSpaceAfter: 6, lineSpacingMultiple: 1.25
               }
@@ -1742,7 +1748,7 @@ async function buildSlides() {
                 s.stats.forEach((stat, i) => {
                   const x = textX + i * (w + gap);
                   const key = fills[i % fills.length];
-                  const fill = key === 'paper' ? theme.colors.paper : theme.colors.palette[key];
+                  const fill = key === 'paper' ? theme.colors.paper : rtheme.paletteColor(theme, key);
                   const ink = (theme.colors.paletteInk || {})[key] || theme.colors.ink;
                   rtheme.drawTablet(sl, pres, theme, { x, y: bodyY, w, h: statsTabletH, fill });
                   sl.addText(stat.value, {
@@ -1819,7 +1825,7 @@ async function buildSlides() {
             sl.addText(String(i + 1).padStart(2, '0'), {
               x: theme.chrome.margins.x, y, w: 0.9, h: Math.min(0.6, rowH),
               fontFace: theme.fonts.display.face, fontSize: 34, bold: true,
-              color: theme.colors.palette.sienna, valign: 'top', margin: 0
+              color: rtheme.paletteColor(theme, 'sienna'), valign: 'top', margin: 0
             });
             sl.addText(b, {
               x: theme.chrome.margins.x + 1.0, y: y + 0.05, w: slideW - 2 * theme.chrome.margins.x - 1.2, h: rowH - 0.1,
@@ -1919,12 +1925,12 @@ async function buildSlides() {
           sl.addText(items, { x: 0.6, y: 2.8, w: slideW - 1.2, h: 4.0, valign: 'top' });
         } else {
           const m = theme.chrome.margins;
-          const ctaType = theme.type.cta || { size: 34, upper: true };
+          const ctaType = { size: 34, upper: true, ...(theme.type.cta || {}) };
           const paneTop = m.top;
           const paneBot = slideH - m.bottom - 0.45;
           const paneH = paneBot - paneTop;
-          rtheme.drawTablet(sl, pres, theme, { x: m.x, y: paneTop, w: leftW, h: paneH, fill: theme.colors.palette.teal, radius: theme.chrome.radius });
-          rtheme.drawTablet(sl, pres, theme, { x: m.x + leftW + 0.22, y: paneTop, w: slideW - 2 * m.x - leftW - 0.22, h: paneH, fill: theme.colors.palette.orange, radius: theme.chrome.radius });
+          rtheme.drawTablet(sl, pres, theme, { x: m.x, y: paneTop, w: leftW, h: paneH, fill: rtheme.paletteColor(theme, 'teal'), radius: theme.chrome.radius });
+          rtheme.drawTablet(sl, pres, theme, { x: m.x + leftW + 0.22, y: paneTop, w: slideW - 2 * m.x - leftW - 0.22, h: paneH, fill: rtheme.paletteColor(theme, 'orange'), radius: theme.chrome.radius });
           sl.addText(rtheme.upper(s.heading, ctaType.upper), {
             x: m.x + 0.4, y: paneTop + 0.5, w: leftW - 0.8, h: 2.0,
             fontFace: theme.fonts.display.face, fontSize: ctaType.size, bold: true,
