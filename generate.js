@@ -158,6 +158,8 @@ function validateSlideSpec(slides) {
     if (s.type === 'takeaways') {
       if (!s.bullets || s.bullets.length === 0) {
         errors.push(`${label}: takeaways slide missing "bullets" (need 2-5 key points).`);
+      } else if (s.bullets.length < 2 || s.bullets.length > 5) {
+        errors.push(`${label}: takeaways "bullets" must have 2-5 key points, got ${s.bullets.length}.`);
       }
     }
   });
@@ -905,30 +907,54 @@ async function buildSlides() {
         // QUOTE (themed tablet)
         // ================================================================
         else if (theme && s.quote && !s.definition && !s.explanation
-          && !(s.examples && s.examples.length) && !(s.bullets && s.bullets.length)
+          && !(s.examples && s.examples.length)
           && !(s.stats && s.stats.length) && !s.formula
           && !(s.checklist && s.checklist.length) && !(s.steps && s.steps.length)
           && !(s.keyTerms && s.keyTerms.length) && !(s.classification && s.classification.length)) {
           const sl = pres.addSlide({ masterName: 'CONTENT' });
           renderContentChrome(sl);
+          const hasBullets = s.bullets && s.bullets.length > 0;
+          const quoteH = hasBullets ? Math.min(bodyH * 0.66, 3.2) : bodyH;
           rtheme.drawTablet(sl, pres, theme, {
-            x: textX, y: bodyY, w: textW, h: bodyH, fill: theme.colors.paper, outline: theme.colors.ink
+            x: textX, y: bodyY, w: textW, h: quoteH, fill: theme.colors.paper, outline: theme.colors.ink
           });
-          sl.addText('\u201C', {
+          sl.addText('\u201C', hasBullets ? {
+            x: textX + 0.3, y: bodyY + 0.1, w: 2.0, h: 1.7,
+            fontFace: theme.fonts.display.face, fontSize: 120, bold: true,
+            color: theme.colors.palette.magenta, transparency: 25, margin: 0
+          } : {
             x: textX + 0.3, y: bodyY - 0.35, w: 2.4, h: 2.2,
             fontFace: theme.fonts.display.face, fontSize: 200, bold: true,
             color: theme.colors.palette.magenta, transparency: 25, margin: 0
           });
           sl.addText(s.quote.text, {
-            x: textX + 0.9, y: bodyY + 0.55, w: textW - 1.8, h: bodyH - 1.9,
+            x: textX + 0.9, y: bodyY + 0.55, w: textW - 1.8,
+            h: hasBullets ? quoteH - 1.5 : bodyH - 1.9,
             fontFace: theme.fonts.display.face, fontSize: 26, color: theme.colors.ink,
             valign: 'top', lineSpacingMultiple: 1.08, margin: 0, fit: 'shrink'
           });
           if (s.quote.attribution) {
             sl.addText(rtheme.upper(s.quote.attribution, true), {
-              x: textX + 0.9, y: bodyY + bodyH - 0.75, w: textW - 1.8, h: 0.35,
+              x: textX + 0.9,
+              y: hasBullets ? bodyY + quoteH - 0.65 : bodyY + bodyH - 0.75,
+              w: textW - 1.8, h: 0.35,
               fontFace: theme.fonts.condensed.face, fontSize: 12, bold: true,
               color: theme.colors.ink, charSpacing: 1.6, valign: 'middle', margin: 0
+            });
+          }
+          if (hasBullets) {
+            const bulletItems = s.bullets.map((b, i) => ({
+              text: b,
+              options: {
+                fontFace: theme.fonts.body.face, fontSize: 12, color: theme.colors.ink,
+                bullet: { code: '25CF', color: theme.colors.palette.sienna },
+                breakLine: i < s.bullets.length - 1,
+                paraSpaceAfter: 6, lineSpacingMultiple: 1.25
+              }
+            }));
+            sl.addText(bulletItems, {
+              x: textX, y: bodyY + quoteH + 0.16, w: textW,
+              h: bodyH - quoteH - 0.16, valign: 'top', margin: 0
             });
           }
           if (s.notes) sl.addNotes(s.notes);
@@ -1517,7 +1543,8 @@ async function buildSlides() {
 
           // --- Render slide(s), splitting if overflow ---
           // Pre-compute extra heights so the overflow check uses the real available space
-          const statsH = (s.stats && s.stats.length > 0) ? (theme ? 2.05 : 0.85) : 0;
+          const statsTabletH = 1.9;
+          const statsH = (s.stats && s.stats.length > 0) ? (theme ? statsTabletH + 0.15 : 0.85) : 0;
           const formulaExtraH = s.formula ? 0.7 : 0;
           const availableBodyH = bodyH - statsH - formulaExtraH;
 
@@ -1551,14 +1578,14 @@ async function buildSlides() {
                   const key = fills[i % fills.length];
                   const fill = key === 'paper' ? theme.colors.paper : theme.colors.palette[key];
                   const ink = (theme.colors.paletteInk || {})[key] || theme.colors.ink;
-                  rtheme.drawTablet(sl, pres, theme, { x, y: bodyY, w, h: 1.9, fill });
+                  rtheme.drawTablet(sl, pres, theme, { x, y: bodyY, w, h: statsTabletH, fill });
                   sl.addText(stat.value, {
                     x: x + 0.2, y: bodyY + 0.18, w: w - 0.4, h: 1.05,
                     fontFace: theme.fonts.display.face, fontSize: theme.type.bigNumeral.size,
                     bold: true, color: ink, align: 'left', valign: 'middle', margin: 0
                   });
                   sl.addText(rtheme.upper(stat.label, true), {
-                    x: x + 0.2, y: bodyY + 1.3, w: w - 0.4, h: 0.4,
+                    x: x + 0.2, y: bodyY + statsTabletH - 0.6, w: w - 0.4, h: 0.4,
                     fontFace: theme.fonts.condensed.face, fontSize: 11, bold: true,
                     color: ink, charSpacing: 1.4, valign: 'top', margin: 0
                   });
@@ -1624,7 +1651,7 @@ async function buildSlides() {
           s.bullets.forEach((b, i) => {
             const y = startY + i * rowH;
             sl.addText(String(i + 1).padStart(2, '0'), {
-              x: theme.chrome.margins.x, y, w: 0.9, h: 0.6,
+              x: theme.chrome.margins.x, y, w: 0.9, h: Math.min(0.6, rowH),
               fontFace: theme.fonts.display.face, fontSize: 34, bold: true,
               color: theme.colors.palette.sienna, valign: 'top', margin: 0
             });
