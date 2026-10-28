@@ -28,7 +28,10 @@ const BUILTINS = {
       body: { face: 'Inter' }
     },
     type: {
-      title: { size: 54, upper: true },
+      title: { size: 54, upper: true, charSpacing: -1 },
+      subtitle: { size: 16 },
+      source: { size: 16, upper: true, charSpacing: 1.2 },
+      date: { size: 18, upper: true },
       sectionNum: { size: 150 },
       section: { size: 44, upper: true },
       headline: { size: 30, upper: true },

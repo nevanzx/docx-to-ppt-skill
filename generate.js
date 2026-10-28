@@ -469,6 +469,7 @@ function splitBodyParts(bodyParts) {
 // --- Build slides ---
 async function buildSlides() {
   let slideNum = 0;
+  const counterSlides = [];
 
   for (const s of slides) {
     slideNum++;
@@ -518,6 +519,10 @@ async function buildSlides() {
         } else {
           const sl = pres.addSlide({ masterName: 'TITLE' });
           const { x, top, bottom } = theme.chrome.margins;
+          const titleType = theme.type.title || {};
+          const subtitleType = theme.type.subtitle || { size: 16 };
+          const sourceType = theme.type.source || { size: 16, upper: true, charSpacing: 1.2 };
+          const dateType = theme.type.date || { size: 18, upper: true };
           sl.background = { color: theme.colors.background };
           sl.addShape(pres.ShapeType.roundRect, {
             x, y: top + 0.05, w: 0.56, h: 0.56,
@@ -527,27 +532,27 @@ async function buildSlides() {
             x, y: 1.55, w: slideW - 2 * x, h: 2.6,
             fontFace: theme.fonts.display.face, fontSize: theme.type.title.size,
             bold: true, color: theme.colors.ink, valign: 'bottom',
-            align: 'left', lineSpacingMultiple: 0.92, charSpacing: -1,
+            align: 'left', lineSpacingMultiple: 0.92, charSpacing: titleType.charSpacing ?? -1,
             margin: 0, fit: 'shrink'
           });
           if (s.subtitle) {
             sl.addText(s.subtitle, {
               x, y: 4.35, w: slideW * 0.6, h: 0.9,
-              fontFace: theme.fonts.body.face, fontSize: 16, color: theme.colors.ink,
+              fontFace: theme.fonts.body.face, fontSize: subtitleType.size, color: theme.colors.ink,
               valign: 'top', margin: 0, lineSpacingMultiple: 1.3
             });
           }
           if (s.source) {
-            sl.addText(rtheme.upper(s.source, true), {
+            sl.addText(rtheme.upper(s.source, sourceType.upper), {
               x, y: slideH - bottom - 0.45, w: 5.0, h: 0.3,
-              fontFace: theme.fonts.condensed.face, fontSize: 16, bold: true,
-              color: theme.colors.ink, charSpacing: 1.2, valign: 'middle', margin: 0
+              fontFace: theme.fonts.condensed.face, fontSize: sourceType.size, bold: true,
+              color: theme.colors.ink, charSpacing: sourceType.charSpacing, valign: 'middle', margin: 0
             });
           }
           if (s.date) {
-            sl.addText(rtheme.upper(s.date, true), {
+            sl.addText(rtheme.upper(s.date, dateType.upper), {
               x: slideW - x - 4.0, y: slideH - bottom - 0.5, w: 4.0, h: 0.4,
-              fontFace: theme.fonts.display.face, fontSize: 18, bold: true,
+              fontFace: theme.fonts.display.face, fontSize: dateType.size, bold: true,
               color: theme.colors.ink, align: 'right', valign: 'middle', margin: 0
             });
           }
@@ -592,6 +597,7 @@ async function buildSlides() {
             eyebrow: `Section ${String(s.number || slideNum).padStart(2, '0')}`,
             meta: '', deckTitle
           });
+          counterSlides.push(sl);
           sl.addText(rtheme.upper(s.heading, theme.type.section.upper), {
             x: 4.6, y: 2.1, w: slideW - 4.6 - x, h: 2.4,
             fontFace: theme.fonts.display.face, fontSize: theme.type.section.size,
@@ -659,6 +665,7 @@ async function buildSlides() {
             slideW, slideH, slideNum, total: totalSlides,
             eyebrow: s.topicHeading || '', meta: '', deckTitle
           });
+          counterSlides.push(sl);
           sl.addText(rtheme.upper(s.headline, theme.type.headline.upper), {
             x: m.x, y: 0.78, w: slideW - 2 * m.x, h: 1.0,
             fontFace: theme.fonts.display.face, fontSize: theme.type.headline.size,
@@ -1409,6 +1416,15 @@ async function buildSlides() {
       default:
         console.warn(`Unknown slide type: ${s.type}, skipping.`);
     }
+  }
+
+  // --- Page counters (post-pass: overflow slides included exactly once) ---
+  if (theme && rtheme && theme.chrome.pageNumbers) {
+    counterSlides.forEach((sl, i) => rtheme.drawCounter(sl, theme, {
+      slideNum: i + 2,
+      total: counterSlides.length + (slides.some(x => x.type === 'title') ? 1 : 0),
+      slideW, slideH
+    }));
   }
 
   // --- Write output ---

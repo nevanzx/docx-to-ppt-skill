@@ -33,7 +33,7 @@ function drawChrome(sl, pres, theme, ctx) {
   const C = theme.colors;
   const T = theme.type;
   const m = theme.chrome.margins;
-  const { slideW, slideH, slideNum, total, eyebrow, meta, deckTitle } = ctx;
+  const { slideW, slideH, eyebrow, meta, deckTitle } = ctx;
 
   if (eyebrow) {
     sl.addText(upper(eyebrow, T.eyebrow.upper), {
@@ -58,14 +58,18 @@ function drawChrome(sl, pres, theme, ctx) {
       color: C.textLight, charSpacing: T.footer.charSpacing, valign: 'middle', margin: 0
     });
   }
-  if (theme.chrome.pageNumbers) {
-    const counter = `${String(slideNum).padStart(2, '0')} / ${String(total).padStart(2, '0')}`;
-    sl.addText(counter, {
-      x: slideW - m.x - 1.7, y: slideH - m.bottom - 0.26, w: 1.7, h: 0.26,
-      fontFace: theme.fonts.display.face, fontSize: T.footer.size + 1, bold: true,
-      color: C.text, align: 'right', valign: 'middle', margin: 0
-    });
-  }
+}
+
+function drawCounter(sl, theme, o) {
+  const T = theme.type;
+  const m = theme.chrome.margins;
+  const { slideNum, total, slideW, slideH } = o;
+  const counter = `${String(slideNum).padStart(2, '0')} / ${String(total).padStart(2, '0')}`;
+  sl.addText(counter, {
+    x: slideW - m.x - 1.7, y: slideH - m.bottom - 0.26, w: 1.7, h: 0.26,
+    fontFace: theme.fonts.display.face, fontSize: T.footer.size + 1, bold: true,
+    color: theme.colors.text, align: 'right', valign: 'middle', margin: 0
+  });
 }
 
 function drawTablet(sl, pres, theme, o) {
@@ -127,4 +131,4 @@ function drawCard(sl, pres, theme, o) {
   }
 }
 
-module.exports = { upper, accentAt, faceFor, drawChrome, drawTablet, drawNumeral, drawCard };
+module.exports = { upper, accentAt, faceFor, drawChrome, drawCounter, drawTablet, drawNumeral, drawCard };
