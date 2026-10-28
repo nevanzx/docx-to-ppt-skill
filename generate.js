@@ -174,9 +174,9 @@ function getDefaultConfig() {
       sectionBg: '1E40AF', sectionText: 'FFFFFF'
     },
     fonts: {
-      title: { face: 'Calibri', size: 40 },
-      headline: { face: 'Calibri', size: 28 },
-      body: { face: 'Calibri', size: 16 }
+      title: { face: 'Calibri', size: 44 },
+      headline: { face: 'Calibri', size: 30 },
+      body: { face: 'Calibri', size: 18 }
     },
     layout: '16x9',
     images: { enabled: false, pexelsKey: '' },
@@ -187,8 +187,8 @@ function getDefaultConfig() {
 
 // --- Create presentation ---
 const pres = new PptxGenJS();
-const layoutMap = { '16x9': 'LAYOUT_16x9', '4x3': 'LAYOUT_4x3' };
-pres.layout = layoutMap[config.layout] || 'LAYOUT_16x9';
+const layoutMap = { '16x9': 'LAYOUT_WIDE', '4x3': 'LAYOUT_4x3' };
+pres.layout = layoutMap[config.layout] || 'LAYOUT_WIDE';
 pres.author = 'DOCX-to-PPT Skill';
 pres.title = slides.find(s => s.type === 'title')?.headline || 'Presentation';
 
@@ -361,6 +361,29 @@ function estimateBodyHeight(bodyParts) {
 
 function contentFits(bodyParts, availableHeightInches) {
   return estimateBodyHeight(bodyParts) <= availableHeightInches;
+}
+
+// --- Adaptive typography ---
+// Height grows with the square of the font scale (fewer chars per line AND
+// taller lines), so the largest scale that still fits is sqrt(ratio).
+const MAX_FIT_SCALE = 1.45;
+
+function fitScale(bodyParts, availableHeightInches) {
+  const estimated = estimateBodyHeight(bodyParts);
+  if (estimated <= 0) return 1;
+  const scale = Math.sqrt(availableHeightInches / estimated);
+  return Math.max(1, Math.min(MAX_FIT_SCALE, scale * 0.98));
+}
+
+function scaleBodyParts(bodyParts, scale) {
+  if (scale <= 1.001) return bodyParts;
+  return bodyParts.map(part => {
+    const options = { ...part.options };
+    if (options.fontSize) {
+      options.fontSize = Math.round(options.fontSize * scale * 10) / 10;
+    }
+    return { ...part, options };
+  });
 }
 
 function splitBodyParts(bodyParts) {
@@ -594,15 +617,16 @@ async function buildSlides() {
             fontSize: 13, fontFace: f.body.face, color: 'FFFFFF', bold: true, valign: 'middle', align: 'center'
           });
 
-          // Pros points
+          // Pros points (scaled to use the available column height)
+          const pcFont = Math.min(24, sf + 6);
           const prosPts = s.prosCons.pros.map((p, i) => ({
-            text: p, options: { fontSize: sm, fontFace: f.body.face, color: c.text, bullet: { code: '25CF', color: '16A34A' }, breakLine: i < s.prosCons.pros.length - 1, align: 'justify', lineSpacingMultiple: 1.15, paraSpaceAfter: 5 }
+            text: p, options: { fontSize: pcFont, fontFace: f.body.face, color: c.text, bullet: { code: '25CF', color: '16A34A' }, breakLine: i < s.prosCons.pros.length - 1, align: 'justify', lineSpacingMultiple: 1.15, paraSpaceAfter: 5 }
           }));
           sl.addText(prosPts, { x: leftX + 0.08, y: colY + hdrH + 0.12, w: colW - 0.16, h: colH - hdrH - 0.12, valign: 'top' });
 
           // Cons points
           const consPts = s.prosCons.cons.map((p, i) => ({
-            text: p, options: { fontSize: sm, fontFace: f.body.face, color: c.text, bullet: { code: '25CF', color: 'DC2626' }, breakLine: i < s.prosCons.cons.length - 1, align: 'justify', lineSpacingMultiple: 1.15, paraSpaceAfter: 5 }
+            text: p, options: { fontSize: pcFont, fontFace: f.body.face, color: c.text, bullet: { code: '25CF', color: 'DC2626' }, breakLine: i < s.prosCons.cons.length - 1, align: 'justify', lineSpacingMultiple: 1.15, paraSpaceAfter: 5 }
           }));
           sl.addText(consPts, { x: rightX + 0.08, y: colY + hdrH + 0.12, w: colW - 0.16, h: colH - hdrH - 0.12, valign: 'top' });
 
@@ -720,28 +744,72 @@ async function buildSlides() {
           const tableY = bodyY;
           const maxTableH = bodyH;
 
-          // --- Dynamic font size ---
-          // Scale down for many columns or long cell text
-          const maxCellChars = Math.max(
-            ...tbl.headers.map(h => h.length),
-            ...tbl.rows.flat().map(c => String(c).length)
-          );
-          const colFactor = nCols >= 6 ? 0.70 : nCols >= 5 ? 0.78 : nCols >= 4 ? 0.86 : 1.0;
-          const charFactor = maxCellChars > 80 ? 0.72 : maxCellChars > 50 ? 0.82 : maxCellChars > 30 ? 0.90 : 1.0;
-          const tableFontSize = Math.max(9, Math.round(sm * colFactor * charFactor));
-          const headerFontSize = Math.max(10, tableFontSize + 1);
-
           // --- Dynamic table width ---
-          // Narrow tables don't need full slide width — center them
+          // Narrow tables don't need full slide width - center them
           const tableW = nCols <= 2 ? textW * 0.62
                        : nCols === 3 ? textW * 0.84
                        : textW;
           const tableX = textX + (textW - tableW) / 2;
 
-          // --- Row heights ---
-          const headerH = Math.max(0.32, tableFontSize * 1.6 / POINTS_PER_INCH);
+          // --- Column widths (content-aware, computed per candidate font) ---
+          const colMaxChars = tbl.headers.map((h, i) => Math.max(
+            h.length,
+            ...tbl.rows.map(r => String(r[i] || '').length)
+          ));
+          const colMaxToken = tbl.headers.map((h, i) => Math.max(
+            ...String(h).split(/\s+/).map(w => w.length),
+            ...tbl.rows.flatMap(r => String(r[i] || '').split(/\s+/).map(w => w.length)),
+            1
+          ));
+          const colWeights = colMaxChars.map((chars, i) => {
+            const boost = (i === 0 && nCols >= 3) ? 1.25 : 1.0;
+            return chars * boost;
+          });
+          const weightSum = colWeights.reduce((a, b) => a + b, 0);
+
+          // Give every column enough room for its longest unbreakable token,
+          // then share the remaining width in proportion to content length.
+          const widthsForFont = (fs) => {
+            const minWidths = colMaxToken.map(tok => tok * fs * 0.56 / POINTS_PER_INCH + 0.22);
+            const minSum = minWidths.reduce((a, b) => a + b, 0);
+            if (minSum >= tableW) return null;
+            const extra = tableW - minSum;
+            return minWidths.map((m, i) => m + extra * colWeights[i] / weightSum);
+          };
+
+          // --- Fit font to the available area ---
+          // Grow the font until cells would need more than three lines or the
+          // table would overflow the slide body, then let the rows absorb
+          // whatever vertical space is left.
+          let tableFontSize = 10;
+          let normalizedWidths = null;
+          for (let fs = 22; fs >= 9; fs--) {
+            const widths = widthsForFont(fs);
+            if (!widths) continue;
+            const maxLines = Math.max(...colMaxChars.map((chars, i) => {
+              const usableW = Math.max(0.5, widths[i] - 0.2);
+              const charsPerLine = Math.max(6, Math.floor(usableW * POINTS_PER_INCH / (fs * 0.55)));
+              return Math.ceil(chars / charsPerLine);
+            }));
+            const headerH = Math.max(0.34, (fs + 1) * 1.7 / POINTS_PER_INCH);
+            const neededH = headerH + tbl.rows.length * (maxLines * fs * 1.3 / POINTS_PER_INCH + 0.14);
+            if (maxLines <= 3 && neededH <= maxTableH) {
+              tableFontSize = fs;
+              normalizedWidths = widths;
+              break;
+            }
+          }
+          if (!normalizedWidths) {
+            tableFontSize = 10;
+            normalizedWidths = widthsForFont(10) ||
+              colWeights.map(w => (w / weightSum) * tableW);
+          }
+          const headerFontSize = tableFontSize + 1;
+
+          // --- Row heights: fill the body, keep cells readable ---
+          const headerH = Math.max(0.34, headerFontSize * 1.7 / POINTS_PER_INCH);
           const availRowH = (maxTableH - headerH) / tbl.rows.length;
-          const rowH = Math.min(0.48, Math.max(headerH * 0.85, availRowH));
+          const rowH = Math.max(0.42, Math.min(1.15, availRowH));
 
           // Build rows array for PptxGenJS table
           const tableRows = [];
@@ -772,20 +840,6 @@ async function buildSlides() {
             }));
             tableRows.push(dataRow);
           });
-
-          // Column widths — proportional distribution
-          const colWidths = tbl.headers.map((h, i) => {
-            // Measure relative content width per column
-            const colChars = Math.max(
-              h.length,
-              ...tbl.rows.map(r => String(r[i] || '').length)
-            );
-            // First column gets slight boost for label-style tables
-            const boost = (i === 0 && nCols >= 3) ? 1.25 : 1.0;
-            return colChars * boost;
-          });
-          const totalWeight = colWidths.reduce((a, b) => a + b, 0);
-          const normalizedWidths = colWidths.map(w => (w / totalWeight) * tableW);
 
           sl.addTable(tableRows, {
             x: tableX, y: tableY, w: tableW,
@@ -1109,12 +1163,12 @@ async function buildSlides() {
             });
           }
 
-          // --- bullet points ---
+          // --- bullet points (rendered as child bullets) ---
           if (s.bullets && s.bullets.length > 0) {
             s.bullets.forEach((b, i) => {
               const isLast = i === s.bullets.length - 1;
               bodyParts.push(
-                { text: b, options: { ...defOpts, breakLine: !isLast, paraSpaceAfter: isLast ? 0 : 6 } }
+                { text: b, options: { ...bulletOpts(sf, { breakLine: !isLast, paraSpaceAfter: isLast ? 0 : 8 }) } }
               );
             });
           }
@@ -1168,8 +1222,10 @@ async function buildSlides() {
           };
 
           if (contentFits(bodyParts, availableBodyH)) {
+            const scale = fitScale(bodyParts, availableBodyH);
+            const fitted = scaleBodyParts(bodyParts, scale);
             const sl = pres.addSlide({ masterName: 'CONTENT' });
-            renderStandardSlide(sl, bodyParts);
+            renderStandardSlide(sl, fitted);
             if (s.notes) sl.addNotes(s.notes);
           } else {
             const { first, second } = splitBodyParts(bodyParts);
@@ -1217,7 +1273,7 @@ async function buildSlides() {
           }
         }));
 
-        sl.addText(items, {
+        sl.addText(scaleBodyParts(items, fitScale(items, 4.9)), {
           x: 0.6, y: 1.6, w: slideW - 1.2, h: 5.0,
           valign: 'top'
         });
@@ -1244,3 +1300,8 @@ buildSlides().catch(e => {
   console.error('Generation failed:', e.message);
   process.exit(1);
 });
+
+
+
+
+
