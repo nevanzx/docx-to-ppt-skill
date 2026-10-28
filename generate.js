@@ -1310,8 +1310,10 @@ async function buildSlides() {
                 ? s.keyTerms.map((k, i) => ({ numeral: String(i + 1).padStart(2, '0'), headline: k.term, body: k.definition }))
                 : s.classification.map((c, i) => ({ numeral: String(i + 1).padStart(2, '0'), headline: c.category, body: c.description }));
 
-            if (items.length > 6) {
-              console.warn(`  Themed card layout skipped for "${s.headline}": ${items.length} cards exceed the 6-card limit; using standard layout.`);
+            const group = groups[0];
+            const maxCards = group === 'steps' ? 6 : 12;
+            if (items.length > maxCards) {
+              console.warn(`  Themed card layout skipped for "${s.headline}": ${items.length} cards exceed the ${maxCards}-card limit; using standard layout.`);
             } else {
               const sl = pres.addSlide({ masterName: 'CONTENT' });
               renderContentChrome(sl);
@@ -1325,13 +1327,27 @@ async function buildSlides() {
                     index: i, numeral: it.numeral, headline: it.headline, body: it.body
                   });
                 });
-              } else {
+              } else if (group === 'steps') {
                 const cardH = Math.max(0.55, (bodyH - gap * (n - 1)) / n);
                 items.forEach((it, i) => {
                   const y = bodyY + i * (cardH + gap);
                   rtheme.drawCard(sl, pres, theme, {
                     x: textX, y, w: textW, h: cardH, index: i,
                     numeral: it.numeral, headline: it.headline, body: it.body, compact: true
+                  });
+                });
+              } else {
+                const cols = 2;
+                const rows = Math.ceil(n / cols);
+                const cardW = (textW - gap) / cols;
+                const cardH = (bodyH - gap * (rows - 1)) / rows;
+                items.forEach((it, i) => {
+                  const col = i % cols;
+                  const row = Math.floor(i / cols);
+                  rtheme.drawCard(sl, pres, theme, {
+                    x: textX + col * (cardW + gap), y: bodyY + row * (cardH + gap),
+                    w: cardW, h: cardH, index: i,
+                    headline: it.headline, body: it.body
                   });
                 });
               }
