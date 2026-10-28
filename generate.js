@@ -186,7 +186,7 @@ const outFile = outputPath || specPath.replace(/\.json$/, '.pptx');
 // --- Default config ---
 function getDefaultConfig() {
   return {
-    theme: 'modern',
+    theme: '',
     colors: {
       background: 'F8FAFC', accent: '1E40AF', accentLight: 'DBEAFE',
       text: '1E293B', textLight: '64748B',

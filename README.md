@@ -47,7 +47,7 @@ Create a `config.json` alongside your DOCX files:
 
 ```json
 {
-  "theme": "modern",
+  "theme": "",
   "colors": {
     "background": "F8FAFC",
     "accent": "1E40AF",
