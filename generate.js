@@ -75,7 +75,7 @@ if (slidesFilter) {
 // --- Validate slide spec ---
 function validateSlideSpec(slides) {
   const errors = [];
-  const knownTypes = ['title', 'section', 'content', 'takeaways'];
+  const knownTypes = ['title', 'section', 'content', 'takeaways', 'agenda'];
   const structuredFields = ['comparison', 'prosCons', 'keyTerms', 'classification',
     'timeline', 'quote', 'stats', 'caseStudy', 'formula', 'equation', 'checklist', 'table'];
 
@@ -84,6 +84,7 @@ function validateSlideSpec(slides) {
   slides.forEach(s => { typeCounts[s.type] = (typeCounts[s.type] || 0) + 1; });
   if (typeCounts['title'] > 1) errors.push('Multiple title slides found — only one allowed.');
   if (typeCounts['takeaways'] > 1) errors.push('Multiple takeaways slides found — only one allowed.');
+  if (typeCounts['agenda'] > 1) errors.push('Multiple agenda slides found — only one allowed.');
 
   slides.forEach((s, i) => {
     const label = `Slide ${i + 1}`;
@@ -160,6 +161,18 @@ function validateSlideSpec(slides) {
         errors.push(`${label}: takeaways slide missing "bullets" (need 2-5 key points).`);
       } else if (s.bullets.length < 2 || s.bullets.length > 5) {
         errors.push(`${label}: takeaways "bullets" must have 2-5 key points, got ${s.bullets.length}.`);
+      }
+    }
+
+    // Agenda slides
+    if (s.type === 'agenda') {
+      if (!s.heading) errors.push(`${label}: agenda slide missing "heading".`);
+      if (!Array.isArray(s.items) || s.items.length < 3 || s.items.length > 6) {
+        errors.push(`${label}: agenda "items" must have 3-6 entries.`);
+      } else {
+        s.items.forEach((it, j) => {
+          if (!it || !it.label) errors.push(`${label}: agenda item ${j + 1} missing "label".`);
+        });
       }
     }
   });
@@ -1698,6 +1711,45 @@ async function buildSlides() {
           valign: 'top'
         });
 
+        break;
+      }
+
+      // ===================================================================
+      // AGENDA SLIDE
+      // ===================================================================
+      case 'agenda': {
+        const sl = pres.addSlide({ masterName: 'CONTENT' });
+        if (!theme) {
+          const items = s.items.map((it, i) => ({
+            text: `${i + 1}.  ${it.label}${it.sublabel ? ' — ' + it.sublabel : ''}`,
+            options: { fontSize: f.body.size, fontFace: f.body.face, color: c.text, breakLine: i < s.items.length - 1, paraSpaceAfter: 10, lineSpacingMultiple: 1.25 }
+          }));
+          sl.addText(s.heading, { x: 0.6, y: 0.5, w: slideW - 1.2, h: 0.65, fontSize: f.headline.size, fontFace: f.headline.face, color: c.text, bold: true });
+          sl.addText(items, { x: 0.6, y: 1.6, w: slideW - 1.2, h: 5.0, valign: 'top' });
+        } else {
+          rtheme.drawChrome(sl, pres, theme, {
+            slideW, slideH, slideNum, total: totalSlides, eyebrow: 'Agenda', meta: '', deckTitle
+          });
+          sl.addText(rtheme.upper(s.heading, theme.type.headline.upper), {
+            x: theme.chrome.margins.x, y: 0.8, w: slideW - 2 * theme.chrome.margins.x, h: 0.95,
+            fontFace: theme.fonts.display.face, fontSize: theme.type.headline.size,
+            bold: true, color: theme.colors.ink, valign: 'bottom', margin: 0
+          });
+          const n = s.items.length;
+          const gap = 0.22;
+          const cardW = (slideW - 2 * theme.chrome.margins.x - gap * (n - 1)) / n;
+          const cardY = 2.15;
+          const cardH = slideH - cardY - theme.chrome.margins.bottom - 0.4;
+          s.items.forEach((it, i) => {
+            rtheme.drawCard(sl, pres, theme, {
+              x: theme.chrome.margins.x + i * (cardW + gap),
+              y: cardY, w: cardW, h: cardH, index: i,
+              numeral: String(i + 1).padStart(2, '0'),
+              headline: it.label, body: it.sublabel || ''
+            });
+          });
+        }
+        if (s.notes) sl.addNotes(s.notes);
         break;
       }
 
