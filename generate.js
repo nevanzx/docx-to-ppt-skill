@@ -902,6 +902,40 @@ async function buildSlides() {
         }
 
         // ================================================================
+        // QUOTE (themed tablet)
+        // ================================================================
+        else if (theme && s.quote && !s.definition && !s.explanation
+          && !(s.examples && s.examples.length) && !(s.bullets && s.bullets.length)
+          && !(s.stats && s.stats.length) && !s.formula
+          && !(s.checklist && s.checklist.length) && !(s.steps && s.steps.length)
+          && !(s.keyTerms && s.keyTerms.length) && !(s.classification && s.classification.length)) {
+          const sl = pres.addSlide({ masterName: 'CONTENT' });
+          renderContentChrome(sl);
+          rtheme.drawTablet(sl, pres, theme, {
+            x: textX, y: bodyY, w: textW, h: bodyH, fill: theme.colors.paper, outline: theme.colors.ink
+          });
+          sl.addText('\u201C', {
+            x: textX + 0.3, y: bodyY - 0.35, w: 2.4, h: 2.2,
+            fontFace: theme.fonts.display.face, fontSize: 200, bold: true,
+            color: theme.colors.palette.magenta, transparency: 25, margin: 0
+          });
+          sl.addText(s.quote.text, {
+            x: textX + 0.9, y: bodyY + 0.55, w: textW - 1.8, h: bodyH - 1.9,
+            fontFace: theme.fonts.display.face, fontSize: 26, color: theme.colors.ink,
+            valign: 'top', lineSpacingMultiple: 1.08, margin: 0, fit: 'shrink'
+          });
+          if (s.quote.attribution) {
+            sl.addText(rtheme.upper(s.quote.attribution, true), {
+              x: textX + 0.9, y: bodyY + bodyH - 0.75, w: textW - 1.8, h: 0.35,
+              fontFace: theme.fonts.condensed.face, fontSize: 12, bold: true,
+              color: theme.colors.ink, charSpacing: 1.6, valign: 'middle', margin: 0
+            });
+          }
+          if (s.notes) sl.addNotes(s.notes);
+          break;
+        }
+
+        // ================================================================
         // CASE STUDY (structured panel)
         // ================================================================
         else if (s.caseStudy) {
@@ -1034,6 +1068,14 @@ async function buildSlides() {
               colWeights.map(w => (w / weightSum) * tableW);
           }
           const headerFontSize = tableFontSize + 1;
+          const hair = theme ? theme.chrome.hairline : 0.5;
+          const borderColor = theme ? theme.colors.ink : (c.accentLight || 'E2E8F0');
+          const headerFill = theme ? theme.colors.paper : c.accent;
+          const headerInk = theme ? theme.colors.ink : 'FFFFFF';
+          const headerFace = theme
+            ? rtheme.faceFor(theme, 'cardHeadline', headerFontSize)
+            : f.body.face;
+          const bodyFace = theme ? theme.fonts.body.face : f.body.face;
 
           // --- Row heights: fill the body, keep cells readable ---
           const headerH = Math.max(0.34, headerFontSize * 1.7 / POINTS_PER_INCH);
@@ -1047,23 +1089,23 @@ async function buildSlides() {
           const headerRow = tbl.headers.map(h => ({
             text: h,
             options: {
-              fontSize: headerFontSize, fontFace: f.body.face, color: 'FFFFFF', bold: true,
-              fill: { color: c.accent }, align: 'center', valign: 'middle',
-              borderType: 'solid', borderColor: c.accentLight, borderPt: 0.5
+              fontSize: headerFontSize, fontFace: headerFace, color: headerInk, bold: true,
+              fill: { color: headerFill }, align: 'center', valign: 'middle',
+              borderType: 'solid', borderColor: borderColor, borderPt: hair
             }
           }));
           tableRows.push(headerRow);
 
           // Data rows — all left-aligned, alternating shading
           tbl.rows.forEach((row, ri) => {
-            const bgColor = ri % 2 === 0 ? 'FFFFFF' : (c.accentLight || 'F1F5F9');
+            const bgColor = theme ? theme.colors.paper : (ri % 2 === 0 ? 'FFFFFF' : (c.accentLight || 'F1F5F9'));
             const dataRow = row.map((cell, ci) => ({
               text: String(cell),
               options: {
-                fontSize: tableFontSize, fontFace: f.body.face, color: c.text,
+                fontSize: tableFontSize, fontFace: bodyFace, color: c.text,
                 fill: { color: bgColor }, align: 'left',
-                valign: 'middle', borderType: 'solid', borderColor: c.accentLight || 'E2E8F0',
-                borderPt: 0.5,
+                valign: 'middle', borderType: 'solid', borderColor: borderColor,
+                borderPt: hair,
                 bold: ci === 0 && nCols > 1
               }
             }));
@@ -1074,7 +1116,7 @@ async function buildSlides() {
             x: tableX, y: tableY, w: tableW,
             colW: normalizedWidths,
             rowH: [headerH, ...Array(tbl.rows.length).fill(rowH)],
-            border: { type: 'solid', pt: 0.5, color: c.accentLight || 'E2E8F0' },
+            border: { type: 'solid', pt: hair, color: borderColor },
             autoPage: false
           });
 
@@ -1147,11 +1189,13 @@ async function buildSlides() {
             if (eq.expression && !isContinuation) {
               sl.addShape(pres.ShapeType.rect, {
                 x: textX, y: currentY, w: textW, h: 0.55,
-                fill: { color: c.accentLight }, rectRadius: 0.05
+                fill: { color: theme ? theme.colors.paper : c.accentLight },
+                line: theme ? { color: theme.colors.ink, width: theme.chrome.hairline } : undefined,
+                rectRadius: 0.05
               });
               sl.addText(eq.expression, {
                 x: textX + 0.2, y: currentY, w: textW - 0.4, h: 0.55,
-                fontSize: 20, fontFace: 'Consolas', color: c.accent, bold: true,
+                fontSize: 20, fontFace: 'Consolas', color: theme ? theme.colors.ink : c.accent, bold: true,
                 align: 'center', valign: 'middle'
               });
               currentY += 0.7;
@@ -1259,11 +1303,11 @@ async function buildSlides() {
               const answerH = Math.max(0.5, answerLines * answerFontSize * 1.3 / POINTS_PER_INCH + 0.12);
               sl.addShape(pres.ShapeType.rect, {
                 x: textX + 0.5, y: currentY, w: textW - 1.0, h: answerH,
-                fill: { color: c.accent }, rectRadius: 0.06
+                fill: { color: theme ? theme.colors.ink : c.accent }, rectRadius: 0.06
               });
               sl.addText(eq.answer, {
                 x: textX + 0.7, y: currentY, w: answerW, h: answerH,
-                fontSize: answerFontSize, fontFace: f.body.face, color: 'FFFFFF', bold: true,
+                fontSize: answerFontSize, fontFace: f.body.face, color: theme ? theme.colors.paper : 'FFFFFF', bold: true,
                 align: 'center', valign: 'middle', wrap: true
               });
               currentY += answerH + 0.04;
@@ -1473,7 +1517,7 @@ async function buildSlides() {
 
           // --- Render slide(s), splitting if overflow ---
           // Pre-compute extra heights so the overflow check uses the real available space
-          const statsH = (s.stats && s.stats.length > 0) ? 0.85 : 0;
+          const statsH = (s.stats && s.stats.length > 0) ? (theme ? 2.05 : 0.85) : 0;
           const formulaExtraH = s.formula ? 0.7 : 0;
           const availableBodyH = bodyH - statsH - formulaExtraH;
 
@@ -1483,19 +1527,43 @@ async function buildSlides() {
 
             // Stats callout strip
             if (s.stats && s.stats.length > 0) {
-              const n = s.stats.length;
-              const gap = 0.2;
-              const statW = (textW - (n - 1) * gap) / n;
-              s.stats.forEach((stat, i) => {
-                const sx = textX + i * (statW + gap);
-                const sy = bodyY;
-                // Card background
-                sl.addShape(pres.ShapeType.rect, { x: sx, y: sy, w: statW, h: 0.75, fill: { color: c.accentLight }, rectRadius: 0.06 });
-                // Value
-                sl.addText(stat.value, { x: sx + 0.1, y: sy + 0.05, w: statW - 0.2, h: 0.42, fontSize: 22, fontFace: f.headline.face, color: c.accent, bold: true, align: 'center', valign: 'bottom' });
-                // Label
-                sl.addText(stat.label, { x: sx + 0.08, y: sy + 0.45, w: statW - 0.16, h: 0.25, fontSize: 9, fontFace: f.body.face, color: c.text, align: 'center', valign: 'top' });
-              });
+              if (!theme) {
+                const n = s.stats.length;
+                const gap = 0.2;
+                const statW = (textW - (n - 1) * gap) / n;
+                s.stats.forEach((stat, i) => {
+                  const sx = textX + i * (statW + gap);
+                  const sy = bodyY;
+                  // Card background
+                  sl.addShape(pres.ShapeType.rect, { x: sx, y: sy, w: statW, h: 0.75, fill: { color: c.accentLight }, rectRadius: 0.06 });
+                  // Value
+                  sl.addText(stat.value, { x: sx + 0.1, y: sy + 0.05, w: statW - 0.2, h: 0.42, fontSize: 22, fontFace: f.headline.face, color: c.accent, bold: true, align: 'center', valign: 'bottom' });
+                  // Label
+                  sl.addText(stat.label, { x: sx + 0.08, y: sy + 0.45, w: statW - 0.16, h: 0.25, fontSize: 9, fontFace: f.body.face, color: c.text, align: 'center', valign: 'top' });
+                });
+              } else {
+                const n = s.stats.length;
+                const gap = 0.22;
+                const w = (textW - gap * (n - 1)) / n;
+                const fills = ['orange', 'mustard', 'paper', 'teal'];
+                s.stats.forEach((stat, i) => {
+                  const x = textX + i * (w + gap);
+                  const key = fills[i % fills.length];
+                  const fill = key === 'paper' ? theme.colors.paper : theme.colors.palette[key];
+                  const ink = (theme.colors.paletteInk || {})[key] || theme.colors.ink;
+                  rtheme.drawTablet(sl, pres, theme, { x, y: bodyY, w, h: 1.9, fill });
+                  sl.addText(stat.value, {
+                    x: x + 0.2, y: bodyY + 0.18, w: w - 0.4, h: 1.05,
+                    fontFace: theme.fonts.display.face, fontSize: theme.type.bigNumeral.size,
+                    bold: true, color: ink, align: 'left', valign: 'middle', margin: 0
+                  });
+                  sl.addText(rtheme.upper(stat.label, true), {
+                    x: x + 0.2, y: bodyY + 1.3, w: w - 0.4, h: 0.4,
+                    fontFace: theme.fonts.condensed.face, fontSize: 11, bold: true,
+                    color: ink, charSpacing: 1.4, valign: 'top', margin: 0
+                  });
+                });
+              }
             }
 
             // Formula (centered, after stats if present)
@@ -1541,6 +1609,33 @@ async function buildSlides() {
       // TAKEAWAYS SLIDE
       // ===================================================================
       case 'takeaways': {
+        if (theme) {
+          const sl = pres.addSlide({ masterName: 'CONTENT' });
+          rtheme.drawChrome(sl, pres, theme, {
+            slideW, slideH, slideNum, total: totalSlides, eyebrow: 'Takeaways', meta: '', deckTitle
+          });
+          sl.addText(rtheme.upper(s.headline || 'Key Takeaways', theme.type.headline.upper), {
+            x: theme.chrome.margins.x, y: 0.8, w: slideW - 2 * theme.chrome.margins.x, h: 1.0,
+            fontFace: theme.fonts.display.face, fontSize: theme.type.headline.size,
+            bold: true, color: theme.colors.ink, valign: 'bottom', margin: 0
+          });
+          const startY = 2.1;
+          const rowH = Math.min(1.0, (slideH - startY - 0.7) / s.bullets.length);
+          s.bullets.forEach((b, i) => {
+            const y = startY + i * rowH;
+            sl.addText(String(i + 1).padStart(2, '0'), {
+              x: theme.chrome.margins.x, y, w: 0.9, h: 0.6,
+              fontFace: theme.fonts.display.face, fontSize: 34, bold: true,
+              color: theme.colors.palette.sienna, valign: 'top', margin: 0
+            });
+            sl.addText(b, {
+              x: theme.chrome.margins.x + 1.0, y: y + 0.05, w: slideW - 2 * theme.chrome.margins.x - 1.2, h: rowH - 0.1,
+              fontFace: theme.fonts.body.face, fontSize: theme.type.body.size,
+              color: theme.colors.ink, valign: 'top', margin: 0, lineSpacingMultiple: 1.3
+            });
+          });
+          break;
+        }
         const sl = pres.addSlide({ masterName: 'CONTENT' });
 
         // Headline
