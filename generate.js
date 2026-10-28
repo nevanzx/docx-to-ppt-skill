@@ -1766,7 +1766,7 @@ async function buildSlides() {
                   const x = textX + i * (w + gap);
                   const key = fills[i % fills.length];
                   const fill = rtheme.paletteColor(theme, key, i);
-                  const ink = rtheme.paletteInk(theme, key);
+                  const ink = rtheme.paletteInk(theme, key, i);
                   rtheme.drawTablet(sl, pres, theme, { x, y: bodyY, w, h: statsTabletH, fill });
                   sl.addText(stat.value, {
                     x: x + 0.2, y: bodyY + 0.18, w: w - 0.4, h: 1.05,
@@ -1948,8 +1948,8 @@ async function buildSlides() {
           const paneH = paneBot - paneTop;
           const leftFill = rtheme.paletteColor(theme, 'teal', 0);
           const rightFill = rtheme.paletteColor(theme, 'orange', 1);
-          const leftInk = rtheme.paletteInk(theme, 'teal');
-          const rightInk = rtheme.paletteInk(theme, 'orange');
+          const leftInk = rtheme.paletteInk(theme, 'teal', 0);
+          const rightInk = rtheme.paletteInk(theme, 'orange', 1);
           rtheme.drawTablet(sl, pres, theme, { x: m.x, y: paneTop, w: leftW, h: paneH, fill: leftFill, radius: theme.chrome.radius });
           rtheme.drawTablet(sl, pres, theme, { x: m.x + leftW + 0.22, y: paneTop, w: slideW - 2 * m.x - leftW - 0.22, h: paneH, fill: rightFill, radius: theme.chrome.radius });
           sl.addText(rtheme.upper(s.heading, ctaType.upper), {

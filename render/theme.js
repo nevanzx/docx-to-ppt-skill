@@ -22,15 +22,34 @@ function contrastRatio(a, b) {
 }
 
 function contrastInk(theme, hex) {
-  const text = (theme && theme.colors && theme.colors.text) || '0A0A0A';
-  const paper = (theme && theme.colors && theme.colors.paper) || 'F4EFE0';
+  const colors = (theme && theme.colors) || {};
+  const fallback = colors.text || '0A0A0A';
   const fillL = luminance(hex);
-  if (fillL < 0) return text;
-  const textL = luminance(text);
-  const paperL = luminance(paper);
-  if (textL < 0) return paperL >= 0 ? paper : text;
-  if (paperL < 0) return text;
-  return contrastRatio(fillL, textL) >= contrastRatio(fillL, paperL) ? text : paper;
+  if (fillL < 0) return fallback;
+
+  // Search every theme ink/paper/ink-like value plus the full palette. Restricting
+  // to text/paper alone can pick a light ink for a light fill (e.g. signal's
+  // paper F0ECE3 vs text E2DCD0), so take the highest-contrast candidate instead.
+  const candidates = [colors.text, colors.paper, colors.ink];
+  for (const value of Object.values(colors.palette || {})) candidates.push(value);
+
+  let best = null;
+  let bestRatio = -1;
+  for (const candidate of candidates) {
+    if (typeof candidate !== 'string') continue;
+    const value = candidate.replace('#', '');
+    if (!/^[0-9a-fA-F]{6}$/.test(value)) continue;
+    const ratio = contrastRatio(fillL, luminance(value));
+    if (ratio > bestRatio) {
+      best = value;
+      bestRatio = ratio;
+    }
+  }
+
+  // Last-resort legibility guard. This is intentionally not a theme token: if no
+  // candidate clears 3:1, black is the safest ink regardless of theme intent.
+  if (best === null || bestRatio < 3.0) return '0A0A0A';
+  return best;
 }
 
 function paletteColor(theme, preferred, index = 0) {
@@ -39,11 +58,12 @@ function paletteColor(theme, preferred, index = 0) {
   return accentAt(theme, index).fill;
 }
 
-function paletteInk(theme, preferred) {
+function paletteInk(theme, preferred, index = 0) {
   const palette = theme.colors.palette || {};
-  const cycle = (theme.chrome && theme.chrome.accentCycle) || [];
-  const resolved = palette[preferred] ? preferred : (cycle[0] || 'accent');
-  const fill = palette[preferred] || palette[resolved] || theme.colors.accent;
+  const fill = paletteColor(theme, preferred, index);
+  // Resolve the ink against the exact fill used for this index, so index-aware
+  // fills and their inks always correspond even when the palette key is absent.
+  const resolved = palette[preferred] ? preferred : accentAt(theme, index).key;
   return (theme.colors.paletteInk && theme.colors.paletteInk[resolved]) || contrastInk(theme, fill);
 }
 
