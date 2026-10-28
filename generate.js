@@ -195,6 +195,8 @@ if (theme) {
   console.log(`Theme: ${theme.name} (${theme.slug})`);
 }
 
+const rtheme = theme ? require('./render/theme') : null;
+
 // --- Resolve output path ---
 const outFile = outputPath || specPath.replace(/\.json$/, '.pptx');
 
@@ -224,23 +226,33 @@ const pres = new PptxGenJS();
 const layoutMap = { '16x9': 'LAYOUT_WIDE', '4x3': 'LAYOUT_4x3' };
 pres.layout = layoutMap[config.layout] || 'LAYOUT_WIDE';
 pres.author = 'DOCX-to-PPT Skill';
-pres.title = slides.find(s => s.type === 'title')?.headline || 'Presentation';
+const deckTitle = slides.find(s => s.type === 'title')?.headline || 'Presentation';
+const totalSlides = slides.length;
+pres.title = deckTitle;
 
 // --- Slide dimensions ---
 const slideW = config.layout === '4x3' ? 10 : 13.33;
 const slideH = 7.5;
 
 // --- Colors (with defaults for new fields) ---
-const c = {
-  background: config.colors.background || 'FFFFFF',
-  accent: config.colors.accent || '2563EB',
-  accentLight: config.colors.accentLight || 'DBEAFE',
-  text: config.colors.text || '1F2937',
-  textLight: config.colors.textLight || '64748B',
-  sectionBg: config.colors.sectionBg || '2563EB',
-  sectionText: config.colors.sectionText || 'FFFFFF',
-};
-const f = config.fonts;
+const c = theme
+  ? { ...theme.colors, background: theme.colors.background, accentLight: theme.colors.accentLight }
+  : {
+      background: config.colors.background || 'FFFFFF',
+      accent: config.colors.accent || '2563EB',
+      accentLight: config.colors.accentLight || 'DBEAFE',
+      text: config.colors.text || '1F2937',
+      textLight: config.colors.textLight || '64748B',
+      sectionBg: config.colors.sectionBg || '2563EB',
+      sectionText: config.colors.sectionText || 'FFFFFF'
+    };
+const f = theme
+  ? {
+      title: { face: theme.fonts.display.face, size: theme.type.title.size },
+      headline: { face: theme.fonts.display.face, size: theme.type.headline.size },
+      body: { face: theme.fonts.body.face, size: theme.type.body.size }
+    }
+  : config.fonts;
 
 // --- Define Slide Masters ---
 
@@ -466,42 +478,81 @@ async function buildSlides() {
       // TITLE SLIDE
       // ===================================================================
       case 'title': {
-        const sl = pres.addSlide({ masterName: 'TITLE' });
+        if (!theme) {
+          const sl = pres.addSlide({ masterName: 'TITLE' });
 
-        // Accent bar under the title area
-        sl.addShape(pres.ShapeType.rect, {
-          x: 1.5, y: 3.0, w: slideW - 3, h: 0.04,
-          fill: { color: c.accentLight }
-        });
-
-        // Main title
-        sl.addText(s.headline, {
-          x: 1, y: 1.2, w: slideW - 2, h: 1.6,
-          fontSize: f.title.size, fontFace: f.title.face,
-          color: c.accent, bold: true, align: 'center',
-          valign: 'bottom'
-        });
-
-        // Subtitle
-        if (s.subtitle) {
-          sl.addText(s.subtitle, {
-            x: 1.5, y: 3.3, w: slideW - 3, h: 0.8,
-            fontSize: 18, fontFace: f.body.face,
-            color: c.textLight, align: 'center', valign: 'top'
+          // Accent bar under the title area
+          sl.addShape(pres.ShapeType.rect, {
+            x: 1.5, y: 3.0, w: slideW - 3, h: 0.04,
+            fill: { color: c.accentLight }
           });
-        }
 
-        // Source & date footer
-        const metaLine = [s.source, s.date].filter(Boolean).join(' — ');
-        if (metaLine) {
-          sl.addText(metaLine, {
-            x: 1.5, y: 4.5, w: slideW - 3, h: 0.4,
-            fontSize: 11, fontFace: f.body.face,
-            color: c.textLight, align: 'center', italic: true
+          // Main title
+          sl.addText(s.headline, {
+            x: 1, y: 1.2, w: slideW - 2, h: 1.6,
+            fontSize: f.title.size, fontFace: f.title.face,
+            color: c.accent, bold: true, align: 'center',
+            valign: 'bottom'
           });
-        }
 
-        sl.addNotes(`Title slide: ${s.headline}`);
+          // Subtitle
+          if (s.subtitle) {
+            sl.addText(s.subtitle, {
+              x: 1.5, y: 3.3, w: slideW - 3, h: 0.8,
+              fontSize: 18, fontFace: f.body.face,
+              color: c.textLight, align: 'center', valign: 'top'
+            });
+          }
+
+          // Source & date footer
+          const metaLine = [s.source, s.date].filter(Boolean).join(' — ');
+          if (metaLine) {
+            sl.addText(metaLine, {
+              x: 1.5, y: 4.5, w: slideW - 3, h: 0.4,
+              fontSize: 11, fontFace: f.body.face,
+              color: c.textLight, align: 'center', italic: true
+            });
+          }
+
+          sl.addNotes(`Title slide: ${s.headline}`);
+        } else {
+          const sl = pres.addSlide({ masterName: 'TITLE' });
+          const { x, top, bottom } = theme.chrome.margins;
+          sl.background = { color: theme.colors.background };
+          sl.addShape(pres.ShapeType.roundRect, {
+            x, y: top + 0.05, w: 0.56, h: 0.56,
+            fill: { color: theme.colors.palette.orange }, rectRadius: 0.11
+          });
+          sl.addText(rtheme.upper(s.headline, theme.type.title.upper), {
+            x, y: 1.55, w: slideW - 2 * x, h: 2.6,
+            fontFace: theme.fonts.display.face, fontSize: theme.type.title.size,
+            bold: true, color: theme.colors.ink, valign: 'bottom',
+            align: 'left', lineSpacingMultiple: 0.92, charSpacing: -1,
+            margin: 0, fit: 'shrink'
+          });
+          if (s.subtitle) {
+            sl.addText(s.subtitle, {
+              x, y: 4.35, w: slideW * 0.6, h: 0.9,
+              fontFace: theme.fonts.body.face, fontSize: 16, color: theme.colors.ink,
+              valign: 'top', margin: 0, lineSpacingMultiple: 1.3
+            });
+          }
+          if (s.source) {
+            sl.addText(rtheme.upper(s.source, true), {
+              x, y: slideH - bottom - 0.45, w: 5.0, h: 0.3,
+              fontFace: theme.fonts.condensed.face, fontSize: 16, bold: true,
+              color: theme.colors.ink, charSpacing: 1.2, valign: 'middle', margin: 0
+            });
+          }
+          if (s.date) {
+            sl.addText(rtheme.upper(s.date, true), {
+              x: slideW - x - 4.0, y: slideH - bottom - 0.5, w: 4.0, h: 0.4,
+              fontFace: theme.fonts.display.face, fontSize: 18, bold: true,
+              color: theme.colors.ink, align: 'right', valign: 'middle', margin: 0
+            });
+          }
+          sl.addNotes(`Title slide: ${s.headline}`);
+        }
         break;
       }
 
@@ -509,23 +560,45 @@ async function buildSlides() {
       // SECTION SLIDE
       // ===================================================================
       case 'section': {
-        const sl = pres.addSlide({ masterName: 'SECTION' });
+        if (!theme) {
+          const sl = pres.addSlide({ masterName: 'SECTION' });
 
-        // Large semi-transparent number
-        sl.addText(String(s.number || slideNum).padStart(2, '0'), {
-          x: 0.8, y: 0.3, w: 3, h: slideH - 0.6,
-          fontSize: 160, fontFace: f.title.face,
-          color: c.sectionText, bold: true, align: 'left', valign: 'middle',
-          transparency: 30
-        });
+          // Large semi-transparent number
+          sl.addText(String(s.number || slideNum).padStart(2, '0'), {
+            x: 0.8, y: 0.3, w: 3, h: slideH - 0.6,
+            fontSize: 160, fontFace: f.title.face,
+            color: c.sectionText, bold: true, align: 'left', valign: 'middle',
+            transparency: 30
+          });
 
-        // Section heading
-        sl.addText(s.heading, {
-          x: 3.0, y: 0.5, w: slideW - 4, h: slideH - 1,
-          fontSize: f.headline.size + 4, fontFace: f.headline.face,
-          color: c.sectionText, bold: true, align: 'left', valign: 'middle'
-        });
-
+          // Section heading
+          sl.addText(s.heading, {
+            x: 3.0, y: 0.5, w: slideW - 4, h: slideH - 1,
+            fontSize: f.headline.size + 4, fontFace: f.headline.face,
+            color: c.sectionText, bold: true, align: 'left', valign: 'middle'
+          });
+        } else {
+          const sl = pres.addSlide({ masterName: 'SECTION' });
+          const { x, top, bottom } = theme.chrome.margins;
+          sl.background = { color: theme.colors.sectionBg };
+          sl.addText(String(s.number || slideNum).padStart(2, '0'), {
+            x, y: 0.9, w: 4.2, h: 4.2,
+            fontFace: theme.fonts.display.face, fontSize: theme.type.sectionNum.size,
+            bold: true, color: theme.colors.ink, transparency: 12,
+            align: 'left', valign: 'middle', margin: 0
+          });
+          rtheme.drawChrome(sl, pres, theme, {
+            slideW, slideH, slideNum, total: totalSlides,
+            eyebrow: `Section ${String(s.number || slideNum).padStart(2, '0')}`,
+            meta: '', deckTitle
+          });
+          sl.addText(rtheme.upper(s.heading, theme.type.section.upper), {
+            x: 4.6, y: 2.1, w: slideW - 4.6 - x, h: 2.4,
+            fontFace: theme.fonts.display.face, fontSize: theme.type.section.size,
+            bold: true, color: theme.colors.ink, valign: 'middle',
+            lineSpacingMultiple: 0.95, margin: 0, fit: 'shrink'
+          });
+        }
         break;
       }
 
@@ -540,13 +613,13 @@ async function buildSlides() {
         }
 
         // Layout constants
-        const textX = 0.6;
-        const textW = slideW - 1.2;
+        const textX = theme ? theme.chrome.margins.x : 0.6;
+        const textW = theme ? slideW - 2 * textX : slideW - 1.2;
         const headlineY = 0.45;
         const headlineH = 0.7;
         const underlineY = headlineY + headlineH + 0.06;
-        const bodyY = underlineY + 0.18;
-        const bodyH = slideH - bodyY - 0.3;
+        const bodyY = theme ? 2.02 : underlineY + 0.18;
+        const bodyH = theme ? slideH - bodyY - 0.62 : slideH - bodyY - 0.3;
         const sf = f.body.size;
         const sm = sf - 2;
 
@@ -561,22 +634,41 @@ async function buildSlides() {
 
         // --- Chrome renderer (shared across all content sub-types) ---
         const renderContentChrome = (sl) => {
-          if (imgUrl) {
-            try {
-              sl.addImage({ path: imgUrl, x: 0, y: 0, w: slideW, h: slideH, sizing: { type: 'cover', w: slideW, h: slideH } });
-            } catch (e) {
-              console.warn(`  Image failed for "${s.imageKeyword}": ${e.message}`);
+          if (!theme) {
+            if (imgUrl) {
+              try {
+                sl.addImage({ path: imgUrl, x: 0, y: 0, w: slideW, h: slideH, sizing: { type: 'cover', w: slideW, h: slideH } });
+              } catch (e) {
+                console.warn(`  Image failed for "${s.imageKeyword}": ${e.message}`);
+              }
             }
+            sl.addShape(pres.ShapeType.rect, { x: 0, y: 0, w: slideW, h: slideH, fill: { color: 'FFFFFF', transparency: 40 } });
+            sl.addShape(pres.ShapeType.rect, { x: 0, y: 0, w: slideW, h: 0.05, fill: { color: c.accent } });
+            sl.addShape(pres.ShapeType.rect, { x: 0, y: slideH - 0.02, w: slideW, h: 0.02, fill: { color: c.accentLight } });
+            if (s.topicHeading) {
+              sl.addText(s.topicHeading, { x: 0.6, y: 0.12, w: slideW - 5, h: 0.25, fontSize: 10, fontFace: f.body.face, color: c.textLight });
+            }
+            sl.addText(String(slideNum), { x: slideW - 1.2, y: 0.12, w: 0.7, h: 0.25, fontSize: 10, fontFace: f.body.face, color: c.textLight, align: 'right' });
+            sl.addText(s.headline, { x: textX, y: headlineY, w: textW, h: headlineH, fontSize: f.headline.size, fontFace: f.headline.face, color: c.text, bold: true, valign: 'bottom' });
+            sl.addShape(pres.ShapeType.rect, { x: textX, y: underlineY, w: textW, h: 0.025, fill: { color: c.accent } });
+            return;
           }
-          sl.addShape(pres.ShapeType.rect, { x: 0, y: 0, w: slideW, h: slideH, fill: { color: 'FFFFFF', transparency: 40 } });
-          sl.addShape(pres.ShapeType.rect, { x: 0, y: 0, w: slideW, h: 0.05, fill: { color: c.accent } });
-          sl.addShape(pres.ShapeType.rect, { x: 0, y: slideH - 0.02, w: slideW, h: 0.02, fill: { color: c.accentLight } });
-          if (s.topicHeading) {
-            sl.addText(s.topicHeading, { x: 0.6, y: 0.12, w: slideW - 5, h: 0.25, fontSize: 10, fontFace: f.body.face, color: c.textLight });
-          }
-          sl.addText(String(slideNum), { x: slideW - 1.2, y: 0.12, w: 0.7, h: 0.25, fontSize: 10, fontFace: f.body.face, color: c.textLight, align: 'right' });
-          sl.addText(s.headline, { x: textX, y: headlineY, w: textW, h: headlineH, fontSize: f.headline.size, fontFace: f.headline.face, color: c.text, bold: true, valign: 'bottom' });
-          sl.addShape(pres.ShapeType.rect, { x: textX, y: underlineY, w: textW, h: 0.025, fill: { color: c.accent } });
+          sl.background = { color: theme.colors.background };
+          const m = theme.chrome.margins;
+          rtheme.drawChrome(sl, pres, theme, {
+            slideW, slideH, slideNum, total: totalSlides,
+            eyebrow: s.topicHeading || '', meta: '', deckTitle
+          });
+          sl.addText(rtheme.upper(s.headline, theme.type.headline.upper), {
+            x: m.x, y: 0.78, w: slideW - 2 * m.x, h: 1.0,
+            fontFace: theme.fonts.display.face, fontSize: theme.type.headline.size,
+            bold: true, color: theme.colors.ink, valign: 'bottom',
+            lineSpacingMultiple: 0.95, margin: 0, fit: 'shrink'
+          });
+          sl.addShape(pres.ShapeType.rect, {
+            x: m.x, y: 1.84, w: slideW - 2 * m.x, h: theme.chrome.hairline / 72,
+            fill: { color: theme.colors.ink }
+          });
         };
 
         // ================================================================

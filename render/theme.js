@@ -1,0 +1,130 @@
+'use strict';
+
+const DISPLAY_ROLES = ['title', 'section', 'sectionNum', 'headline', 'cardHeadline', 'numeral', 'bigNumeral'];
+const CONDENSED_ROLES = ['eyebrow', 'footer', 'meta', 'label'];
+
+function upper(text, on) {
+  return on === false ? String(text) : String(text).toUpperCase();
+}
+
+function accentAt(theme, i) {
+  const keys = (theme.chrome && theme.chrome.accentCycle) || [];
+  if (keys.length === 0) {
+    return { key: 'accent', fill: theme.colors.accent, ink: theme.colors.text };
+  }
+  const key = keys[i % keys.length];
+  return {
+    key,
+    fill: (theme.colors.palette && theme.colors.palette[key]) || theme.colors.accent,
+    ink: (theme.colors.paletteInk && theme.colors.paletteInk[key]) || theme.colors.text
+  };
+}
+
+function faceFor(theme, role, size) {
+  if (CONDENSED_ROLES.includes(role)) return theme.fonts.condensed.face;
+  if (DISPLAY_ROLES.includes(role)) {
+    if (size && size < 14) return theme.fonts.condensed.face;
+    return theme.fonts.display.face;
+  }
+  return theme.fonts.body.face;
+}
+
+function drawChrome(sl, pres, theme, ctx) {
+  const C = theme.colors;
+  const T = theme.type;
+  const m = theme.chrome.margins;
+  const { slideW, slideH, slideNum, total, eyebrow, meta, deckTitle } = ctx;
+
+  if (eyebrow) {
+    sl.addText(upper(eyebrow, T.eyebrow.upper), {
+      x: m.x, y: m.top, w: slideW - 2 * m.x - 3.4, h: 0.24,
+      fontFace: theme.fonts.condensed.face, fontSize: T.eyebrow.size, bold: true,
+      color: (C.palette && C.palette.orange) || C.accent,
+      charSpacing: T.eyebrow.charSpacing, valign: 'middle', margin: 0
+    });
+  }
+  if (meta) {
+    sl.addText(upper(meta, T.eyebrow.upper), {
+      x: slideW - m.x - 3.4, y: m.top, w: 3.4, h: 0.24,
+      fontFace: theme.fonts.condensed.face, fontSize: T.eyebrow.size,
+      color: C.textLight, charSpacing: T.eyebrow.charSpacing,
+      align: 'right', valign: 'middle', margin: 0
+    });
+  }
+  if (deckTitle) {
+    sl.addText(upper(deckTitle, T.footer.upper), {
+      x: m.x, y: slideH - m.bottom - 0.22, w: slideW - 2 * m.x - 1.7, h: 0.22,
+      fontFace: theme.fonts.condensed.face, fontSize: T.footer.size,
+      color: C.textLight, charSpacing: T.footer.charSpacing, valign: 'middle', margin: 0
+    });
+  }
+  if (theme.chrome.pageNumbers) {
+    const counter = `${String(slideNum).padStart(2, '0')} / ${String(total).padStart(2, '0')}`;
+    sl.addText(counter, {
+      x: slideW - m.x - 1.7, y: slideH - m.bottom - 0.26, w: 1.7, h: 0.26,
+      fontFace: theme.fonts.display.face, fontSize: T.footer.size + 1, bold: true,
+      color: C.text, align: 'right', valign: 'middle', margin: 0
+    });
+  }
+}
+
+function drawTablet(sl, pres, theme, o) {
+  sl.addShape(pres.ShapeType.roundRect, {
+    x: o.x, y: o.y, w: o.w, h: o.h,
+    fill: { color: o.fill || theme.colors.paper },
+    line: o.outline
+      ? { color: o.outline, width: theme.chrome.hairline }
+      : { color: o.fill || theme.colors.paper, width: 0 },
+    rectRadius: o.radius != null ? o.radius : theme.chrome.radius
+  });
+}
+
+function drawNumeral(sl, theme, o) {
+  sl.addText(String(o.text), {
+    x: o.x, y: o.y, w: o.w, h: o.h,
+    fontFace: theme.fonts.display.face,
+    fontSize: o.size || theme.type.numeral.size,
+    bold: true, color: o.color || theme.colors.ink,
+    align: o.align || 'left', valign: o.valign || 'top',
+    transparency: o.transparency || 0, margin: 0
+  });
+}
+
+function drawCard(sl, pres, theme, o) {
+  const a = accentAt(theme, o.index || 0);
+  const fill = o.fillKey
+    ? ((theme.colors.palette && theme.colors.palette[o.fillKey]) || theme.colors.paper)
+    : a.fill;
+  const ink = o.fillKey
+    ? ((theme.colors.paletteInk && theme.colors.paletteInk[o.fillKey]) || theme.colors.ink)
+    : a.ink;
+
+  drawTablet(sl, pres, theme, { x: o.x, y: o.y, w: o.w, h: o.h, fill, radius: o.radius });
+
+  let y = o.y + 0.18;
+  if (o.numeral) {
+    drawNumeral(sl, theme, {
+      x: o.x + 0.22, y, w: o.w - 0.44, h: 0.8,
+      text: o.numeral, size: theme.type.numeral.size, color: ink
+    });
+    y += 0.82;
+  }
+  if (o.headline) {
+    const hs = theme.type.cardHeadline.size;
+    sl.addText(upper(o.headline, theme.type.cardHeadline.upper), {
+      x: o.x + 0.22, y, w: o.w - 0.44, h: 0.52,
+      fontFace: faceFor(theme, 'cardHeadline', hs), fontSize: hs, bold: true,
+      color: ink, valign: 'top', margin: 0, lineSpacingMultiple: 1.05
+    });
+    y += 0.56;
+  }
+  if (o.body) {
+    sl.addText(o.body, {
+      x: o.x + 0.22, y, w: o.w - 0.44, h: Math.max(0.4, o.y + o.h - y - 0.18),
+      fontFace: theme.fonts.body.face, fontSize: theme.type.cardBody.size,
+      color: ink, valign: 'top', margin: 0, lineSpacingMultiple: 1.25
+    });
+  }
+}
+
+module.exports = { upper, accentAt, faceFor, drawChrome, drawTablet, drawNumeral, drawCard };
