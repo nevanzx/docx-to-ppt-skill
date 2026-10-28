@@ -1290,50 +1290,58 @@ async function buildSlides() {
         //   stats, formula — any combination)
         // ================================================================
         else {
-          const cardItems = (
-            (s.steps && s.steps.length > 0 && s.steps.map((t, i) => ({ numeral: String(i + 1).padStart(2, '0'), headline: '', body: t }))) ||
-            (s.keyTerms && s.keyTerms.length > 0 && s.keyTerms.map((k, i) => ({ numeral: String(i + 1).padStart(2, '0'), headline: k.term, body: k.definition }))) ||
-            (s.classification && s.classification.length > 0 && s.classification.map((c, i) => ({ numeral: String(i + 1).padStart(2, '0'), headline: c.category, body: c.description }))) ||
-            null
-          );
-          const hasSimpleText =
-            !!s.definition || !!s.explanation ||
-            (s.examples && s.examples.length > 0) ||
-            (s.bullets && s.bullets.length > 0) ||
-            (s.stats && s.stats.length > 0) ||
-            !!s.formula;
+          const groups = [
+            s.definition || s.explanation ? 'text' : null,
+            s.examples && s.examples.length ? 'examples' : null,
+            s.bullets && s.bullets.length ? 'bullets' : null,
+            s.stats && s.stats.length ? 'stats' : null,
+            s.formula ? 'formula' : null,
+            s.quote ? 'quote' : null,
+            s.checklist && s.checklist.length ? 'checklist' : null,
+            s.steps && s.steps.length ? 'steps' : null,
+            s.keyTerms && s.keyTerms.length ? 'keyTerms' : null,
+            s.classification && s.classification.length ? 'classification' : null
+          ].filter(Boolean);
 
-          if (theme && cardItems && hasSimpleText) {
-            console.warn(`  Themed card layout skipped for "${s.headline}": slide also has text blocks; using standard layout.`);
+          if (theme && groups.length === 1 && ['steps', 'keyTerms', 'classification'].includes(groups[0])) {
+            const items = s.steps
+              ? s.steps.map((t, i) => ({ numeral: String(i + 1).padStart(2, '0'), headline: '', body: t }))
+              : s.keyTerms
+                ? s.keyTerms.map((k, i) => ({ numeral: String(i + 1).padStart(2, '0'), headline: k.term, body: k.definition }))
+                : s.classification.map((c, i) => ({ numeral: String(i + 1).padStart(2, '0'), headline: c.category, body: c.description }));
+
+            if (items.length > 6) {
+              console.warn(`  Themed card layout skipped for "${s.headline}": ${items.length} cards exceed the 6-card limit; using standard layout.`);
+            } else {
+              const sl = pres.addSlide({ masterName: 'CONTENT' });
+              renderContentChrome(sl);
+              const n = items.length;
+              const gap = 0.22;
+              if (n <= 4) {
+                const cardW = (textW - gap * (n - 1)) / n;
+                items.forEach((it, i) => {
+                  rtheme.drawCard(sl, pres, theme, {
+                    x: textX + i * (cardW + gap), y: bodyY, w: cardW, h: bodyH,
+                    index: i, numeral: it.numeral, headline: it.headline, body: it.body
+                  });
+                });
+              } else {
+                const cardH = Math.max(0.55, (bodyH - gap * (n - 1)) / n);
+                items.forEach((it, i) => {
+                  const y = bodyY + i * (cardH + gap);
+                  rtheme.drawCard(sl, pres, theme, {
+                    x: textX, y, w: textW, h: cardH, index: i,
+                    numeral: it.numeral, headline: it.headline, body: it.body, compact: true
+                  });
+                });
+              }
+              if (s.notes) sl.addNotes(s.notes);
+              break;
+            }
           }
 
-          if (theme && cardItems && !hasSimpleText) {
-            const items = cardItems;
-
-            const sl = pres.addSlide({ masterName: 'CONTENT' });
-            renderContentChrome(sl);
-            const n = items.length;
-            const gap = 0.22;
-            if (n <= 4) {
-              const cardW = (textW - gap * (n - 1)) / n;
-              items.forEach((it, i) => {
-                rtheme.drawCard(sl, pres, theme, {
-                  x: textX + i * (cardW + gap), y: bodyY, w: cardW, h: bodyH,
-                  index: i, numeral: it.numeral, headline: it.headline, body: it.body
-                });
-              });
-            } else {
-              const cardH = Math.min(1.15, (bodyH - gap * (n - 1)) / n);
-              items.forEach((it, i) => {
-                const y = bodyY + i * (cardH + gap);
-                rtheme.drawCard(sl, pres, theme, {
-                  x: textX, y, w: textW, h: cardH, index: i,
-                  numeral: it.numeral, headline: it.headline, body: it.body
-                });
-              });
-            }
-            if (s.notes) sl.addNotes(s.notes);
-            break;
+          if (theme && groups.length > 1 && groups.some(g => ['steps', 'keyTerms', 'classification'].includes(g))) {
+            console.warn(`  Themed card layout skipped for "${s.headline}": slide has ${groups.join(' + ')}; using standard layout.`);
           }
           // Build bodyParts
           const bodyParts = [];

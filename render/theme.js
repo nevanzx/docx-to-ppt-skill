@@ -105,6 +105,37 @@ function drawCard(sl, pres, theme, o) {
 
   drawTablet(sl, pres, theme, { x: o.x, y: o.y, w: o.w, h: o.h, fill, radius: o.radius });
 
+  if (o.compact) {
+    if (o.numeral) {
+      drawNumeral(sl, theme, {
+        x: o.x + 0.18, y: o.y + 0.12, w: 0.75, h: o.h - 0.24,
+        text: o.numeral, size: 30, color: ink, valign: 'middle'
+      });
+    }
+    if (o.headline) {
+      const hs = theme.type.cardHeadline.size;
+      sl.addText(upper(o.headline, theme.type.cardHeadline.upper), {
+        x: o.x + 1.0, y: o.y + 0.10, w: o.w - 1.18, h: 0.34,
+        fontFace: faceFor(theme, 'cardHeadline', hs), fontSize: hs, bold: true,
+        color: ink, valign: 'top', margin: 0, lineSpacingMultiple: 1.05
+      });
+    }
+    if (o.body) {
+      sl.addText(o.body, o.headline
+        ? {
+          x: o.x + 1.0, y: o.y + 0.44, w: o.w - 1.18, h: o.h - 0.54,
+          fontFace: theme.fonts.body.face, fontSize: theme.type.cardBody.size,
+          color: ink, valign: 'top', margin: 0, lineSpacingMultiple: 1.25
+        }
+        : {
+          x: o.x + 1.0, y: o.y + 0.10, w: o.w - 1.18, h: o.h - 0.20,
+          fontFace: theme.fonts.body.face, fontSize: theme.type.cardBody.size,
+          color: ink, valign: 'top', margin: 0, lineSpacingMultiple: 1.25
+        });
+    }
+    return;
+  }
+
   let y = o.y + 0.18;
   if (o.numeral) {
     drawNumeral(sl, theme, {
