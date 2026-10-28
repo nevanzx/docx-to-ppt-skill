@@ -1,0 +1,5 @@
+[
+  { "type": "title", "headline": "CTA Test" },
+  { "type": "cta", "heading": "Next steps", "body": "Three things to unblock launch.",
+    "steps": [ { "title": "Audit onboarding", "detail": "Two weeks, three interviews" }, { "title": "Fix the email", "detail": "Rewrite and A/B test" } ] }
+]

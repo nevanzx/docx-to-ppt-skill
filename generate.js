@@ -75,7 +75,7 @@ if (slidesFilter) {
 // --- Validate slide spec ---
 function validateSlideSpec(slides) {
   const errors = [];
-  const knownTypes = ['title', 'section', 'content', 'takeaways', 'agenda'];
+  const knownTypes = ['title', 'section', 'content', 'takeaways', 'agenda', 'cta'];
   const structuredFields = ['comparison', 'prosCons', 'keyTerms', 'classification',
     'timeline', 'quote', 'stats', 'caseStudy', 'formula', 'equation', 'checklist', 'table'];
 
@@ -85,6 +85,7 @@ function validateSlideSpec(slides) {
   if (typeCounts['title'] > 1) errors.push('Multiple title slides found — only one allowed.');
   if (typeCounts['takeaways'] > 1) errors.push('Multiple takeaways slides found — only one allowed.');
   if (typeCounts['agenda'] > 1) errors.push('Multiple agenda slides found — only one allowed.');
+  if (typeCounts['cta'] > 1) errors.push('Multiple cta slides found — only one allowed.');
 
   slides.forEach((s, i) => {
     const label = `Slide ${i + 1}`;
@@ -172,6 +173,18 @@ function validateSlideSpec(slides) {
       } else {
         s.items.forEach((it, j) => {
           if (!it || !it.label) errors.push(`${label}: agenda item ${j + 1} missing "label".`);
+        });
+      }
+    }
+
+    // CTA slides
+    if (s.type === 'cta') {
+      if (!s.heading) errors.push(`${label}: cta slide missing "heading".`);
+      if (!Array.isArray(s.steps) || s.steps.length < 2 || s.steps.length > 4) {
+        errors.push(`${label}: cta "steps" must have 2-4 entries.`);
+      } else {
+        s.steps.forEach((st, j) => {
+          if (!st || !st.title) errors.push(`${label}: cta step ${j + 1} missing "title".`);
         });
       }
     }
@@ -1747,6 +1760,65 @@ async function buildSlides() {
               numeral: String(i + 1).padStart(2, '0'),
               headline: it.label, body: it.sublabel || ''
             });
+          });
+        }
+        if (s.notes) sl.addNotes(s.notes);
+        break;
+      }
+
+      // ===================================================================
+      // CTA SLIDE
+      // ===================================================================
+      case 'cta': {
+        const sl = pres.addSlide({ masterName: 'CONTENT' });
+        const leftW = theme ? (slideW - 2 * theme.chrome.margins.x) * 0.45 : slideW / 2;
+        if (!theme) {
+          sl.addText(s.heading, { x: 0.6, y: 0.6, w: slideW - 1.2, h: 0.9, fontSize: f.headline.size, fontFace: f.headline.face, color: c.text, bold: true });
+          if (s.body) sl.addText(s.body, { x: 0.6, y: 1.5, w: slideW - 1.2, h: 1.0, fontSize: f.body.size, fontFace: f.body.face, color: c.textLight });
+          const items = s.steps.map((st, i) => ({ text: `${i + 1}.  ${st.title}${st.detail ? ' — ' + st.detail : ''}`, options: { fontSize: f.body.size, fontFace: f.body.face, color: c.text, breakLine: i < s.steps.length - 1, paraSpaceAfter: 8 } }));
+          sl.addText(items, { x: 0.6, y: 2.8, w: slideW - 1.2, h: 4.0, valign: 'top' });
+        } else {
+          const m = theme.chrome.margins;
+          const paneTop = m.top;
+          const paneBot = slideH - m.bottom;
+          const paneH = paneBot - paneTop;
+          rtheme.drawTablet(sl, pres, theme, { x: m.x, y: paneTop, w: leftW, h: paneH, fill: theme.colors.palette.teal, radius: theme.chrome.radius });
+          rtheme.drawTablet(sl, pres, theme, { x: m.x + leftW + 0.22, y: paneTop, w: slideW - 2 * m.x - leftW - 0.22, h: paneH, fill: theme.colors.palette.orange, radius: theme.chrome.radius });
+          sl.addText(rtheme.upper(s.heading, theme.type.section.upper), {
+            x: m.x + 0.4, y: paneTop + 0.5, w: leftW - 0.8, h: 2.0,
+            fontFace: theme.fonts.display.face, fontSize: 34, bold: true,
+            color: theme.colors.paper, valign: 'top', margin: 0, fit: 'shrink'
+          });
+          if (s.body) {
+            sl.addText(s.body, {
+              x: m.x + 0.4, y: paneTop + 2.7, w: leftW - 0.8, h: paneH - 3.1,
+              fontFace: theme.fonts.body.face, fontSize: 14, color: theme.colors.paper,
+              valign: 'top', margin: 0, lineSpacingMultiple: 1.35
+            });
+          }
+          const rightX = m.x + leftW + 0.62;
+          const rightW = slideW - 2 * m.x - leftW - 0.82;
+          const rowH = Math.min(1.35, (paneH - 0.7) / s.steps.length);
+          s.steps.forEach((st, i) => {
+            const y = paneTop + 0.4 + i * rowH;
+            sl.addText(String(i + 1).padStart(2, '0'), {
+              x: rightX, y, w: 0.75, h: 0.55,
+              fontFace: theme.fonts.display.face, fontSize: 30, bold: true,
+              color: theme.colors.ink, margin: 0, valign: 'top'
+            });
+            sl.addText(rtheme.upper(st.title, theme.type.cardHeadline.upper), {
+              x: rightX + 0.8, y, w: rightW - 0.8, h: 0.5,
+              fontFace: rtheme.faceFor(theme, 'cardHeadline', theme.type.cardHeadline.size),
+              fontSize: theme.type.cardHeadline.size, bold: true, color: theme.colors.ink,
+              margin: 0, valign: 'top'
+            });
+            if (st.detail) {
+              sl.addText(st.detail, {
+                x: rightX + 0.8, y: y + 0.45, w: rightW - 0.8, h: rowH - 0.5,
+                fontFace: theme.fonts.body.face, fontSize: theme.type.cardBody.size,
+                color: theme.colors.ink, margin: 0, valign: 'top', lineSpacingMultiple: 1.25
+              });
+            }
           });
         }
         if (s.notes) sl.addNotes(s.notes);
