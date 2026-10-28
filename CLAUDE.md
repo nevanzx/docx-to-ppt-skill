@@ -41,20 +41,21 @@ See `skill.md` for the full step-by-step pipeline. High-level flow:
 
 3. **AI Pass 2 — Slide Spec** — Expand each subtopic into a full slide entry
    - Output: `slidespec.json` — an array of slide objects
-   - See `skill.md` for the complete schema (17 layout types)
+   - See `skill.md` for the complete schema (content layouts plus agenda, CTA, and chart)
    - Each content slide picks ONE structured layout or combines simple text fields
    - Include `notes` (presenter notes) and `imageKeyword` on every content slide
 
 4. **Generate PPTX** — Run:
    ```bash
-   node "${CLAUDE_SKILL_DIR}/generate.js" "<path>/<basename>.slidespec.json" --config "<path>/config.json" --output "<path>/<basename>.pptx"
+   node "${CLAUDE_SKILL_DIR}/generate.js" "<path>/<basename>.slidespec.json" --config "<path>/config.json" --output "<path>/<basename>.pptx" --theme stencil-tablet
    ```
+   Omit `--theme` for the plain config look; `--list-themes` shows the available slugs.
 
-5. **Report** — Tell the user the output path, slide count breakdown, and any warnings
+5. **Report** — Tell the user the output path, slide count breakdown (including agenda/CTA), the theme chosen and why (user can override with `--theme`), and any warnings
 
 ## Slide Layout Types
 
-The skill supports 17 layout types. Pick the right one per slide:
+The skill supports the layout types below. Pick the right one per slide:
 
 | Pattern | Field | Use When |
 |---------|-------|----------|
@@ -73,6 +74,9 @@ The skill supports 17 layout types. Pick the right one per slide:
 | Equation/Solution | `equation` | Step-by-step problem solving |
 | Checklist | `checklist` | Requirements or prerequisites |
 | Data Table | `table` | Structured row/column data |
+| Agenda / TOC | `type: "agenda"` + `items` | 3-6 topics; at most one per deck |
+| Chart | `chart` | Trend/comparison; 2-8 categories, 1-3 series |
+| Closing / next steps | `type: "cta"` + `steps` | 2-4 actions; at most one per deck |
 
 ## Content Quality Rules
 
@@ -83,12 +87,25 @@ The skill supports 17 layout types. Pick the right one per slide:
 - **imageKeyword**: Specific, visual, Pexels-friendly. Leave empty for abstract concepts.
 - **steps**: 1-6 items, numbered. Use only for sequential content.
 - **bullets**: 0-3 supporting points max. Don't cram.
+- **agenda**: 3-6 items (label required, sublabel optional). At most one per deck.
+- **cta**: 2-4 steps (title required, detail optional). At most one per deck.
+- **chart**: `kind` line/bar/column; 2-8 unique categories; 1-3 series with numeric values matching the category count.
 
 ## Config
 
 - `config.json` is **optional** — generate.js uses built-in defaults if not found
 - Config location: same directory as the DOCX file, or a parent
 - To customize: run the conversion once (creates a default config), or pass `--edit`
+
+## Themes
+
+- `node generate.js <spec> --config <config.json> --output <out.pptx> --theme <slug>`
+- `node generate.js --list-themes` lists available slugs; `--theme` is optional
+- `stencil-tablet` — bone paper, stencil headlines, saturated earth blocks; best for archival, museum, research, heritage, and cultural-institution material
+- **AI picks the theme** from subject/audience and states it in the report; the user can override with `--theme`
+- A theme overrides `colors` and `fonts`; `layout`, `images`, `logo`, and `maxSlides` still apply
+- **Prerequisite:** run `.\install-fonts.ps1` once (see `fonts/README.md`); missing fonts are substituted by PowerPoint
+- Import more themes: `node scripts/import-theme.js <slug>` (from `zarazhangrui/beautiful-html-templates`)
 
 ## Edge Cases
 

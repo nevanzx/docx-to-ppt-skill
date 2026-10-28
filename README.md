@@ -21,11 +21,12 @@ The skill will:
 
 ## Features
 
-- **17 slide layout types** — definition + examples, comparison tables, pros/cons, timelines, key terms, case studies, formulas, equations with step-by-step solutions, checklists, data tables, quotes, stats callouts, and more
+- **Rich layout library** — definition + examples, comparison tables, pros/cons, timelines, key terms, case studies, formulas, equations with step-by-step solutions, checklists, data tables, quotes, stats callouts, agenda, closing CTA, and native charts
 - **AI-powered structure detection** — doesn't rely on Word heading styles; infers hierarchy from content
 - **Presenter notes** — every content slide includes detailed speaker notes with context, discussion questions, and common misconceptions
 - **Pexels image integration** — optionally pull relevant background images from Pexels for each slide
 - **Automatic overflow splitting** — when content exceeds one slide, the engine semantically splits at section/paragraph boundaries
+- **Named themes** — `--theme <slug>` applies colors, fonts, chrome, and card styling; `--list-themes` shows what's available
 - **Configurable themes** — Light, Dark, Corporate, and Minimal presets; full color and font customization via the visual configurator
 
 ## Configuration
@@ -69,6 +70,61 @@ Create a `config.json` alongside your DOCX files:
 }
 ```
 
+## Themes
+
+Decks can use a named visual theme. A theme supplies colors, fonts, chrome, and
+card styling; the content layouts stay the same.
+
+```bash
+node generate.js path/to/deck.slidespec.json --config config.json \
+     --output path/to/deck.pptx --theme stencil-tablet
+node generate.js --list-themes
+```
+
+- The AI picks a theme from the document's subject and audience; override it with `--theme <slug>`.
+- A theme overrides `colors` and `fonts` in `config.json`; `layout`, `images`, `logo`, and `maxSlides` still apply.
+- Available slugs out of the box: `stencil-tablet`, `blue-professional`, `signal`. Drop-in themes live in `themes/`.
+
+## Fonts
+
+Themed decks rely on the fonts bundled in `fonts/`. Install them once, per user,
+without admin rights:
+
+```powershell
+.\install-fonts.ps1
+```
+
+Fonts are not embedded in the `.pptx`; machines without them substitute. See
+`fonts/README.md`.
+
+## Importing themes
+
+Pull a theme from `zarazhangrui/beautiful-html-templates` into `themes/`:
+
+```bash
+node scripts/import-theme.js <slug>
+```
+
+## Agenda, CTA, and charts
+
+Three layout additions round out a deck:
+
+```json
+{ "type": "agenda", "heading": "What we'll cover",
+  "items": [ { "label": "Findings", "sublabel": "Why retention fell" } ] }
+
+{ "type": "cta", "heading": "Next steps",
+  "body": "Three things to unblock launch.",
+  "steps": [ { "title": "Audit onboarding", "detail": "Two weeks, three interviews" } ] }
+
+{ "chart": { "kind": "line", "categories": ["Q1", "Q2", "Q3", "Q4"],
+  "series": [ { "name": "Retention", "values": [82, 76, 71, 68] } ], "yLabel": "%" } }
+```
+
+- `agenda`: 3-6 items; at most one per deck.
+- `cta`: 2-4 steps; at most one per deck.
+- `chart`: a structured content field (`kind`: `line`, `bar`, or `column`); 2-8 unique categories, 1-3 series, values matching the category count.
+
 ## How It Works
 
 ### Architecture
@@ -107,6 +163,11 @@ DOCX file
 |------|---------|
 | `skill.md` | Claude Code skill definition — the AI's instructions for the conversion pipeline |
 | `generate.js` | PPTX generation engine — reads a slide spec JSON and renders via PptxGenJS |
+| `themes.js` | Theme registry — built-in tokens plus drop-in `themes/*.theme.json` |
+| `render/theme.js` | Theme-aware drawing helpers (chrome, tablets, numerals, cards) |
+| `themes/` | Drop-in theme JSON files |
+| `fonts/` + `install-fonts.ps1` | Bundled OFL fonts and the per-user installer |
+| `scripts/import-theme.js` | Importer for `zarazhangrui/beautiful-html-templates` |
 | `server.js` | Express server for the visual configurator UI |
 | `configurator.html` | Visual configurator — theme presets, color pickers, font controls |
 | `package.json` | Node.js dependencies (mammoth, pptxgenjs, express) |
