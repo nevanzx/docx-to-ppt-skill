@@ -5,7 +5,7 @@
   "credit": "Distilled from zarazhangrui/beautiful-html-templates (MIT)",
   "colors": {
     "background": "1C2644",
-    "paper": "1C2644",
+    "paper": "F0ECE3",
     "ink": "E2DCD0",
     "text": "E2DCD0",
     "textLight": "8A96A8",
@@ -27,7 +27,20 @@
       "border-dark": "2E3D5C",
       "border-light": "CAC4B4"
     },
-    "paletteInk": {}
+    "paletteInk": {
+      "navy": "F4EFE0",
+      "navy-alt": "F4EFE0",
+      "cream": "0A0A0A",
+      "cream-alt": "0A0A0A",
+      "text-warm": "0A0A0A",
+      "text-muted-dark": "0A0A0A",
+      "text-hint-dark": "F4EFE0",
+      "text-muted-light": "F4EFE0",
+      "text-hint-light": "0A0A0A",
+      "gold": "0A0A0A",
+      "border-dark": "F4EFE0",
+      "border-light": "0A0A0A"
+    }
   },
   "fonts": {
     "display": {
@@ -65,6 +78,22 @@
     },
     "cardBody": {
       "size": 11.5
+    },
+    "subtitle": {
+      "size": 16
+    },
+    "source": {
+      "size": 16,
+      "upper": true,
+      "charSpacing": 1.2
+    },
+    "date": {
+      "size": 18,
+      "upper": true
+    },
+    "cta": {
+      "size": 34,
+      "upper": true
     },
     "eyebrow": {
       "size": 10,

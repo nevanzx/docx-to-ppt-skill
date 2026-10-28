@@ -1004,6 +1004,7 @@ async function buildSlides() {
           rtheme.drawTablet(sl, pres, theme, {
             x: textX, y: bodyY, w: textW, h: quoteH, fill: theme.colors.paper, outline: theme.colors.ink
           });
+          const paperInk = rtheme.contrastInk(theme.colors.paper);
           sl.addText('\u201C', hasBullets ? {
             x: textX + 0.3, y: bodyY + 0.1, w: 2.0, h: 1.7,
             fontFace: theme.fonts.display.face, fontSize: 120, bold: true,
@@ -1016,7 +1017,7 @@ async function buildSlides() {
           sl.addText(s.quote.text, {
             x: textX + 0.9, y: bodyY + 0.55, w: textW - 1.8,
             h: hasBullets ? quoteH - 1.5 : bodyH - 1.9,
-            fontFace: theme.fonts.display.face, fontSize: 26, color: theme.colors.ink,
+            fontFace: theme.fonts.display.face, fontSize: 26, color: paperInk,
             valign: 'top', lineSpacingMultiple: 1.08, margin: 0, fit: 'shrink'
           });
           if (s.quote.attribution) {
@@ -1025,14 +1026,14 @@ async function buildSlides() {
               y: hasBullets ? bodyY + quoteH - 0.65 : bodyY + bodyH - 0.75,
               w: textW - 1.8, h: 0.35,
               fontFace: theme.fonts.condensed.face, fontSize: 12, bold: true,
-              color: theme.colors.ink, charSpacing: 1.6, valign: 'middle', margin: 0
+              color: paperInk, charSpacing: 1.6, valign: 'middle', margin: 0
             });
           }
           if (hasBullets) {
             const bulletItems = s.bullets.map((b, i) => ({
               text: b,
               options: {
-                fontFace: theme.fonts.body.face, fontSize: 12, color: theme.colors.ink,
+                fontFace: theme.fonts.body.face, fontSize: 12, color: paperInk,
                 bullet: { code: '25CF', color: rtheme.paletteColor(theme, 'sienna') },
                 breakLine: i < s.bullets.length - 1,
                 paraSpaceAfter: 6, lineSpacingMultiple: 1.25
@@ -1749,7 +1750,7 @@ async function buildSlides() {
                   const x = textX + i * (w + gap);
                   const key = fills[i % fills.length];
                   const fill = key === 'paper' ? theme.colors.paper : rtheme.paletteColor(theme, key);
-                  const ink = (theme.colors.paletteInk || {})[key] || theme.colors.ink;
+                  const ink = key === 'paper' ? rtheme.contrastInk(fill) : rtheme.paletteInk(theme, key);
                   rtheme.drawTablet(sl, pres, theme, { x, y: bodyY, w, h: statsTabletH, fill });
                   sl.addText(stat.value, {
                     x: x + 0.2, y: bodyY + 0.18, w: w - 0.4, h: 1.05,
@@ -1929,17 +1930,21 @@ async function buildSlides() {
           const paneTop = m.top;
           const paneBot = slideH - m.bottom - 0.45;
           const paneH = paneBot - paneTop;
-          rtheme.drawTablet(sl, pres, theme, { x: m.x, y: paneTop, w: leftW, h: paneH, fill: rtheme.paletteColor(theme, 'teal'), radius: theme.chrome.radius });
-          rtheme.drawTablet(sl, pres, theme, { x: m.x + leftW + 0.22, y: paneTop, w: slideW - 2 * m.x - leftW - 0.22, h: paneH, fill: rtheme.paletteColor(theme, 'orange'), radius: theme.chrome.radius });
+          const leftFill = rtheme.paletteColor(theme, 'teal');
+          const rightFill = rtheme.paletteColor(theme, 'orange');
+          const leftInk = rtheme.paletteInk(theme, 'teal');
+          const rightInk = rtheme.paletteInk(theme, 'orange');
+          rtheme.drawTablet(sl, pres, theme, { x: m.x, y: paneTop, w: leftW, h: paneH, fill: leftFill, radius: theme.chrome.radius });
+          rtheme.drawTablet(sl, pres, theme, { x: m.x + leftW + 0.22, y: paneTop, w: slideW - 2 * m.x - leftW - 0.22, h: paneH, fill: rightFill, radius: theme.chrome.radius });
           sl.addText(rtheme.upper(s.heading, ctaType.upper), {
             x: m.x + 0.4, y: paneTop + 0.5, w: leftW - 0.8, h: 2.0,
             fontFace: theme.fonts.display.face, fontSize: ctaType.size, bold: true,
-            color: theme.colors.paper, valign: 'top', margin: 0, fit: 'shrink'
+            color: leftInk, valign: 'top', margin: 0, fit: 'shrink'
           });
           if (s.body) {
             sl.addText(s.body, {
               x: m.x + 0.4, y: paneTop + 2.7, w: leftW - 0.8, h: paneH - 3.1,
-              fontFace: theme.fonts.body.face, fontSize: 14, color: theme.colors.paper,
+              fontFace: theme.fonts.body.face, fontSize: 14, color: leftInk,
               valign: 'top', margin: 0, lineSpacingMultiple: 1.35
             });
           }
@@ -1951,19 +1956,19 @@ async function buildSlides() {
             sl.addText(String(i + 1).padStart(2, '0'), {
               x: rightX, y, w: 0.75, h: 0.55,
               fontFace: theme.fonts.display.face, fontSize: 30, bold: true,
-              color: theme.colors.ink, margin: 0, valign: 'top'
+              color: rightInk, margin: 0, valign: 'top'
             });
             sl.addText(rtheme.upper(st.title, theme.type.cardHeadline.upper), {
               x: rightX + 0.8, y, w: rightW - 0.8, h: 0.5,
               fontFace: rtheme.faceFor(theme, 'cardHeadline', theme.type.cardHeadline.size),
-              fontSize: theme.type.cardHeadline.size, bold: true, color: theme.colors.ink,
+              fontSize: theme.type.cardHeadline.size, bold: true, color: rightInk,
               margin: 0, valign: 'top'
             });
             if (st.detail) {
               sl.addText(st.detail, {
                 x: rightX + 0.8, y: y + 0.45, w: rightW - 0.8, h: rowH - 0.5,
                 fontFace: theme.fonts.body.face, fontSize: theme.type.cardBody.size,
-                color: theme.colors.ink, margin: 0, valign: 'top', lineSpacingMultiple: 1.25
+                color: rightInk, margin: 0, valign: 'top', lineSpacingMultiple: 1.25
               });
             }
           });

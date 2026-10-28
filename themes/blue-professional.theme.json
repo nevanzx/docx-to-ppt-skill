@@ -17,7 +17,10 @@
       "positive": "059669",
       "negative": "DC2626"
     },
-    "paletteInk": {}
+    "paletteInk": {
+      "positive": "0A0A0A",
+      "negative": "F4EFE0"
+    }
   },
   "fonts": {
     "display": {
@@ -55,6 +58,22 @@
     },
     "cardBody": {
       "size": 11.5
+    },
+    "subtitle": {
+      "size": 16
+    },
+    "source": {
+      "size": 16,
+      "upper": true,
+      "charSpacing": 1.2
+    },
+    "date": {
+      "size": 18,
+      "upper": true
+    },
+    "cta": {
+      "size": 34,
+      "upper": true
     },
     "eyebrow": {
       "size": 10,

@@ -7,6 +7,15 @@ function upper(text, on) {
   return on === false ? String(text) : String(text).toUpperCase();
 }
 
+function contrastInk(hex) {
+  const h = String(hex || '').replace('#', '');
+  if (h.length !== 6) return '0A0A0A';
+  const to = (i) => parseInt(h.slice(i, i + 2), 16) / 255;
+  const lin = (c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+  const L = 0.2126 * lin(to(0)) + 0.7152 * lin(to(2)) + 0.0722 * lin(to(4));
+  return L > 0.45 ? '0A0A0A' : 'F4EFE0';
+}
+
 function paletteColor(theme, preferred) {
   const palette = theme.colors && theme.colors.palette;
   const cycle = (theme.chrome && theme.chrome.accentCycle) || [];
@@ -15,16 +24,26 @@ function paletteColor(theme, preferred) {
   return theme.colors.accent;
 }
 
+function paletteInk(theme, preferred) {
+  const palette = theme.colors.palette || {};
+  const cycle = (theme.chrome && theme.chrome.accentCycle) || [];
+  const resolved = palette[preferred] ? preferred : (cycle[0] || 'accent');
+  const fill = palette[preferred] || palette[resolved] || theme.colors.accent;
+  return (theme.colors.paletteInk && theme.colors.paletteInk[resolved]) || contrastInk(fill);
+}
+
 function accentAt(theme, i) {
   const keys = (theme.chrome && theme.chrome.accentCycle) || [];
   if (keys.length === 0) {
-    return { key: 'accent', fill: theme.colors.accent, ink: theme.colors.text };
+    const fill = theme.colors.accent;
+    return { key: 'accent', fill, ink: contrastInk(fill) };
   }
   const key = keys[i % keys.length];
+  const fill = (theme.colors.palette && theme.colors.palette[key]) || theme.colors.accent;
   return {
     key,
-    fill: (theme.colors.palette && theme.colors.palette[key]) || theme.colors.accent,
-    ink: (theme.colors.paletteInk && theme.colors.paletteInk[key]) || theme.colors.text
+    fill,
+    ink: (theme.colors.paletteInk && theme.colors.paletteInk[key]) || contrastInk(fill)
   };
 }
 
@@ -81,11 +100,12 @@ function drawCounter(sl, theme, o) {
 }
 
 function drawTablet(sl, pres, theme, o) {
+  const outline = o.outline || (theme.chrome && theme.chrome.outline ? theme.colors.ink : null);
   sl.addShape(pres.ShapeType.roundRect, {
     x: o.x, y: o.y, w: o.w, h: o.h,
     fill: { color: o.fill || theme.colors.paper },
-    line: o.outline
-      ? { color: o.outline, width: theme.chrome.hairline }
+    line: outline
+      ? { color: outline, width: theme.chrome.hairline }
       : { color: o.fill || theme.colors.paper, width: 0 },
     rectRadius: o.radius != null ? o.radius : theme.chrome.radius
   });
@@ -108,7 +128,7 @@ function drawCard(sl, pres, theme, o) {
     ? ((theme.colors.palette && theme.colors.palette[o.fillKey]) || theme.colors.paper)
     : a.fill;
   const ink = o.fillKey
-    ? ((theme.colors.paletteInk && theme.colors.paletteInk[o.fillKey]) || theme.colors.ink)
+    ? ((theme.colors.paletteInk && theme.colors.paletteInk[o.fillKey]) || contrastInk(fill))
     : a.ink;
 
   drawTablet(sl, pres, theme, { x: o.x, y: o.y, w: o.w, h: o.h, fill, radius: o.radius });
@@ -170,4 +190,4 @@ function drawCard(sl, pres, theme, o) {
   }
 }
 
-module.exports = { upper, paletteColor, accentAt, faceFor, drawChrome, drawCounter, drawTablet, drawNumeral, drawCard };
+module.exports = { upper, contrastInk, paletteColor, paletteInk, accentAt, faceFor, drawChrome, drawCounter, drawTablet, drawNumeral, drawCard };
