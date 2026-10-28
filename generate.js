@@ -77,7 +77,7 @@ function validateSlideSpec(slides) {
   const errors = [];
   const knownTypes = ['title', 'section', 'content', 'takeaways', 'agenda', 'cta'];
   const structuredFields = ['comparison', 'prosCons', 'keyTerms', 'classification',
-    'timeline', 'quote', 'stats', 'caseStudy', 'formula', 'equation', 'checklist', 'table'];
+    'timeline', 'quote', 'stats', 'caseStudy', 'formula', 'equation', 'checklist', 'table', 'chart'];
 
   // Check for duplicate title or takeaways slides
   const typeCounts = {};
@@ -152,6 +152,29 @@ function validateSlideSpec(slides) {
         }
         if (!s.table.rows || !Array.isArray(s.table.rows) || s.table.rows.length === 0) {
           errors.push(`${label}: "table" missing "rows" array.`);
+        }
+      }
+
+      // chart must have a valid kind, 2-8 categories, 1-3 numeric series
+      if (s.chart) {
+        const ch = s.chart;
+        if (!['line', 'bar', 'column'].includes(ch.kind)) {
+          errors.push(`${label}: chart "kind" must be line, bar, or column.`);
+        }
+        if (!Array.isArray(ch.categories) || ch.categories.length < 2 || ch.categories.length > 8) {
+          errors.push(`${label}: chart "categories" must have 2-8 entries.`);
+        }
+        if (!Array.isArray(ch.series) || ch.series.length < 1 || ch.series.length > 3) {
+          errors.push(`${label}: chart "series" must have 1-3 entries.`);
+        } else {
+          ch.series.forEach((sr, j) => {
+            if (!Array.isArray(sr.values) || sr.values.length !== (ch.categories || []).length) {
+              errors.push(`${label}: chart series ${j + 1} values must match categories length.`);
+            }
+            if (Array.isArray(sr.values) && sr.values.some(v => typeof v !== 'number' || !Number.isFinite(v))) {
+              errors.push(`${label}: chart series ${j + 1} values must be numbers.`);
+            }
+          });
         }
       }
     }
@@ -1042,6 +1065,90 @@ async function buildSlides() {
             const sl2 = pres.addSlide({ masterName: 'CONTENT' });
             renderContentChrome(sl2);
             sl2.addText(second, { x: textX, y: bodyY, w: textW, h: bodyH, valign: 'top' });
+          }
+          if (s.notes) sl.addNotes(s.notes);
+        }
+
+        // ================================================================
+        // CHART (native chart with stat-card fallback)
+        // ================================================================
+        else if (s.chart) {
+          const sl = pres.addSlide({ masterName: 'CONTENT' });
+          renderContentChrome(sl);
+          const ch = s.chart;
+          const chartType = ch.kind === 'line' ? pres.ChartType.line : pres.ChartType.bar;
+          const data = ch.series.map(sr => ({ name: sr.name, labels: ch.categories, values: sr.values }));
+          const opts = {
+            x: textX + (theme ? 2.9 : 0), y: bodyY,
+            w: textW - (theme ? 2.9 : 0), h: bodyH,
+            chartColors: ch.series.map((_, i) => theme ? rtheme.accentAt(theme, i).fill : c.accent),
+            showLegend: false,
+            showValue: false,
+            barDir: ch.kind === 'bar' ? 'bar' : 'col',
+            showTitle: false
+          };
+          if (theme) {
+            Object.assign(opts, {
+              catAxisLabelFontFace: theme.fonts.condensed.face,
+              catAxisLabelFontSize: 10,
+              valAxisLabelFontFace: theme.fonts.condensed.face,
+              valAxisLabelFontSize: 10,
+              catAxisLineColor: theme.colors.ink,
+              valAxisLineColor: theme.colors.ink,
+              valGridLine: { color: theme.colors.ink, size: 1, style: 'dash' }
+            });
+          } else {
+            Object.assign(opts, {
+              catAxisLabelFontFace: f.body.face,
+              catAxisLabelFontSize: 10,
+              valAxisLabelFontFace: f.body.face,
+              valAxisLabelFontSize: 10,
+              catAxisLineColor: c.text,
+              valAxisLineColor: c.text,
+              valGridLine: { color: c.textLight, size: 1, style: 'dash' }
+            });
+          }
+          try {
+            sl.addChart(chartType, data, opts);
+          } catch (e) {
+            console.warn(`  Chart failed (${e.message}); falling back to ${theme ? 'stat cards' : 'a value list'}.`);
+            const last = ch.series[0].values;
+            const n = ch.categories.length;
+            if (theme) {
+              const cardW = (textW - 0.2 * (n - 1)) / n;
+              ch.categories.forEach((cat, i) => {
+                rtheme.drawCard(sl, pres, theme, {
+                  x: textX + i * (cardW + 0.2), y: bodyY, w: cardW, h: 2.2,
+                  index: i, numeral: String(last[i]), headline: cat, body: ch.series[0].name
+                });
+              });
+            } else {
+              const list = ch.categories.map((cat, i) => ({
+                text: `${cat}: ${last[i]}${ch.yLabel || ''}`,
+                options: { fontSize: sm, fontFace: f.body.face, color: c.text, breakLine: i < n - 1, paraSpaceAfter: 6 }
+              }));
+              sl.addText(list, { x: textX, y: bodyY, w: textW, h: bodyH, valign: 'top' });
+            }
+          }
+          if (theme) {
+            let legendY = bodyY + 0.2;
+            ch.series.forEach((sr, i) => {
+              const a = rtheme.accentAt(theme, i);
+              sl.addShape(pres.ShapeType.rect, { x: textX, y: legendY + 0.06, w: 0.32, h: 0.06, fill: { color: a.fill } });
+              sl.addText(rtheme.upper(sr.name, true), {
+                x: textX + 0.42, y: legendY, w: 2.2, h: 0.25,
+                fontFace: theme.fonts.condensed.face, fontSize: 10, bold: true,
+                color: theme.colors.ink, charSpacing: 1.4, margin: 0
+              });
+              legendY += 0.32;
+            });
+            if (ch.yLabel) {
+              sl.addText(ch.yLabel, {
+                x: textX, y: bodyY + bodyH - 0.35, w: 0.8, h: 0.25,
+                fontFace: theme.fonts.condensed.face, fontSize: 9,
+                color: theme.colors.textLight, margin: 0
+              });
+            }
           }
           if (s.notes) sl.addNotes(s.notes);
         }
