@@ -173,11 +173,26 @@ function validateSlideSpec(slides) {
 }
 validateSlideSpec(slides);
 
-// --- Resolve theme slug (resolution itself happens after config load) ---
-const themeSlug = themeArg || config.theme || '';
-if (themeSlug && !getTheme(themeSlug)) {
-  console.error(`Unknown theme "${themeSlug}". Available: ${Object.keys(listThemes()).sort().join(', ')}`);
+// --- Resolve theme slug ---
+// NOTE: config.theme predates the theme registry. Configs written by older
+// configurators may store palette preset names there ("light", "dark",
+// "corporate", "minimal"), which are NOT registry slugs. Those values are
+// ignored with a warning and config.colors/config.fonts apply as before.
+let themeSlug = '';
+const theme = themeArg
+  ? getTheme(themeArg)
+  : (config.theme ? getTheme(config.theme) : undefined);
+
+if (themeArg && !theme) {
+  console.error(`Unknown theme "${themeArg}". Available: ${Object.keys(listThemes()).sort().join(', ')}`);
   process.exit(1);
+}
+if (!themeArg && config.theme && !theme) {
+  console.warn(`Ignoring unknown config theme "${config.theme}"; using config colors/fonts.`);
+}
+if (theme) {
+  themeSlug = theme.slug;
+  console.log(`Theme: ${theme.name} (${theme.slug})`);
 }
 
 // --- Resolve output path ---
