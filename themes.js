@@ -38,6 +38,7 @@ const BUILTINS = {
       cardHeadline: { size: 17, upper: true },
       body: { size: 14 },
       cardBody: { size: 11.5 },
+      cta: { size: 34, upper: true },
       eyebrow: { size: 10, upper: true, charSpacing: 2 },
       footer: { size: 8, upper: true, charSpacing: 2 },
       numeral: { size: 54 },

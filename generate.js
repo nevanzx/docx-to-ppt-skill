@@ -1779,14 +1779,15 @@ async function buildSlides() {
           sl.addText(items, { x: 0.6, y: 2.8, w: slideW - 1.2, h: 4.0, valign: 'top' });
         } else {
           const m = theme.chrome.margins;
+          const ctaType = theme.type.cta || { size: 34, upper: true };
           const paneTop = m.top;
-          const paneBot = slideH - m.bottom;
+          const paneBot = slideH - m.bottom - 0.45;
           const paneH = paneBot - paneTop;
           rtheme.drawTablet(sl, pres, theme, { x: m.x, y: paneTop, w: leftW, h: paneH, fill: theme.colors.palette.teal, radius: theme.chrome.radius });
           rtheme.drawTablet(sl, pres, theme, { x: m.x + leftW + 0.22, y: paneTop, w: slideW - 2 * m.x - leftW - 0.22, h: paneH, fill: theme.colors.palette.orange, radius: theme.chrome.radius });
-          sl.addText(rtheme.upper(s.heading, theme.type.section.upper), {
+          sl.addText(rtheme.upper(s.heading, ctaType.upper), {
             x: m.x + 0.4, y: paneTop + 0.5, w: leftW - 0.8, h: 2.0,
-            fontFace: theme.fonts.display.face, fontSize: 34, bold: true,
+            fontFace: theme.fonts.display.face, fontSize: ctaType.size, bold: true,
             color: theme.colors.paper, valign: 'top', margin: 0, fit: 'shrink'
           });
           if (s.body) {
@@ -1798,7 +1799,7 @@ async function buildSlides() {
           }
           const rightX = m.x + leftW + 0.62;
           const rightW = slideW - 2 * m.x - leftW - 0.82;
-          const rowH = Math.min(1.35, (paneH - 0.7) / s.steps.length);
+          const rowH = Math.min(1.35, (paneH - 0.8) / s.steps.length);
           s.steps.forEach((st, i) => {
             const y = paneTop + 0.4 + i * rowH;
             sl.addText(String(i + 1).padStart(2, '0'), {
