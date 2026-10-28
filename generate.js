@@ -11,9 +11,21 @@ const specPath = args.find(a => !a.startsWith('--'));
 const configPath = args.includes('--config') ? args[args.indexOf('--config') + 1] : 'config.json';
 const outputPath = args.includes('--output') ? args[args.indexOf('--output') + 1] : null;
 const slidesFilter = args.includes('--slides') ? args[args.indexOf('--slides') + 1] : null;
+const themeArg = args.includes('--theme') ? args[args.indexOf('--theme') + 1] : null;
+
+const { listThemes, getTheme } = require('./themes');
+const os = require('os');
+
+if (args.includes('--list-themes')) {
+  const all = listThemes();
+  for (const slug of Object.keys(all).sort()) {
+    console.log(`${slug.padEnd(18)} ${all[slug].name} — ${all[slug].tagline || ''}`);
+  }
+  process.exit(0);
+}
 
 if (!specPath) {
-  console.error('Usage: node generate.js <spec.json> --config <config.json> --output <output.pptx> [--slides N-M]');
+  console.error('Usage: node generate.js <spec.json> --config <config.json> --output <output.pptx> [--theme <slug>] [--slides N-M] [--list-themes]');
   process.exit(1);
 }
 
@@ -161,6 +173,13 @@ function validateSlideSpec(slides) {
 }
 validateSlideSpec(slides);
 
+// --- Resolve theme slug (resolution itself happens after config load) ---
+const themeSlug = themeArg || config.theme || '';
+if (themeSlug && !getTheme(themeSlug)) {
+  console.error(`Unknown theme "${themeSlug}". Available: ${Object.keys(listThemes()).sort().join(', ')}`);
+  process.exit(1);
+}
+
 // --- Resolve output path ---
 const outFile = outputPath || specPath.replace(/\.json$/, '.pptx');
 
@@ -269,7 +288,6 @@ function parseRichText(text) {
 }
 
 // --- Image fetching (Pexels) with local cache ---
-const os = require('os');
 const imageCacheDir = path.join(os.tmpdir(), 'docx-to-ppt-pexels-cache');
 if (!fs.existsSync(imageCacheDir)) fs.mkdirSync(imageCacheDir, { recursive: true });
 
