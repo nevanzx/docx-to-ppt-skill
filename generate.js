@@ -246,6 +246,37 @@ if (theme) {
   console.log(`Theme: ${theme.name} (${theme.slug})`);
 }
 
+// --- Warn about missing theme fonts (non-blocking) ---
+if (theme) {
+  const fontDirs = ['C:\\Windows\\Fonts'];
+  if (process.env.LOCALAPPDATA) {
+    fontDirs.push(path.join(process.env.LOCALAPPDATA, 'Microsoft', 'Windows', 'Fonts'));
+  }
+  const installed = [];
+  for (const dir of fontDirs) {
+    try {
+      if (!fs.existsSync(dir)) continue;
+      installed.push(...fs.readdirSync(dir));
+    } catch {
+      // Unreadable font directory: skip it rather than failing generation.
+    }
+  }
+  const normalized = installed
+    .filter(n => /\.(ttf|otf|ttc)$/i.test(n))
+    .map(n => n.toLowerCase().replace(/[^a-z0-9]/g, ''));
+  const faces = [theme.fonts.display.face, theme.fonts.condensed.face, theme.fonts.body.face];
+  const seen = new Set();
+  for (const face of faces) {
+    if (!face) continue;
+    const token = face.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (!token || seen.has(token)) continue;
+    seen.add(token);
+    if (!normalized.some(n => n.startsWith(token))) {
+      console.warn(`Font "${face}" not installed. Run install-fonts.ps1 (see fonts/README.md) or the deck will substitute it.`);
+    }
+  }
+}
+
 const rtheme = theme ? require('./render/theme') : null;
 
 // --- Resolve output path ---
