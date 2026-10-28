@@ -1084,9 +1084,9 @@ async function buildSlides() {
             chartColors: ch.series.map((_, i) => theme ? rtheme.accentAt(theme, i).fill : c.accent),
             showLegend: false,
             showValue: false,
-            barDir: ch.kind === 'bar' ? 'bar' : 'col',
             showTitle: false
           };
+          if (ch.kind !== 'line') opts.barDir = ch.kind === 'bar' ? 'bar' : 'col';
           if (theme) {
             Object.assign(opts, {
               catAxisLabelFontFace: theme.fonts.condensed.face,
@@ -1108,9 +1108,11 @@ async function buildSlides() {
               valGridLine: { color: c.textLight, size: 1, style: 'dash' }
             });
           }
+          let chartOk = true;
           try {
             sl.addChart(chartType, data, opts);
           } catch (e) {
+            chartOk = false;
             console.warn(`  Chart failed (${e.message}); falling back to ${theme ? 'stat cards' : 'a value list'}.`);
             const last = ch.series[0].values;
             const n = ch.categories.length;
@@ -1130,7 +1132,7 @@ async function buildSlides() {
               sl.addText(list, { x: textX, y: bodyY, w: textW, h: bodyH, valign: 'top' });
             }
           }
-          if (theme) {
+          if (theme && chartOk) {
             let legendY = bodyY + 0.2;
             ch.series.forEach((sr, i) => {
               const a = rtheme.accentAt(theme, i);
@@ -1142,13 +1144,13 @@ async function buildSlides() {
               });
               legendY += 0.32;
             });
-            if (ch.yLabel) {
-              sl.addText(ch.yLabel, {
-                x: textX, y: bodyY + bodyH - 0.35, w: 0.8, h: 0.25,
-                fontFace: theme.fonts.condensed.face, fontSize: 9,
-                color: theme.colors.textLight, margin: 0
-              });
-            }
+          }
+          if (chartOk && ch.yLabel) {
+            sl.addText(ch.yLabel, {
+              x: textX, y: bodyY + bodyH - 0.35, w: 0.8, h: 0.25,
+              fontFace: theme ? theme.fonts.condensed.face : f.body.face, fontSize: 9,
+              color: theme ? theme.colors.textLight : c.textLight, margin: 0
+            });
           }
           if (s.notes) sl.addNotes(s.notes);
         }
