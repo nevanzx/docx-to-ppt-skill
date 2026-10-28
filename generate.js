@@ -1290,12 +1290,25 @@ async function buildSlides() {
         //   stats, formula — any combination)
         // ================================================================
         else {
-          if (theme && (s.steps || s.keyTerms || s.classification)) {
-            const items = s.steps
-              ? s.steps.map((t, i) => ({ numeral: String(i + 1).padStart(2, '0'), headline: '', body: t }))
-              : s.keyTerms
-                ? s.keyTerms.map((k, i) => ({ numeral: String(i + 1).padStart(2, '0'), headline: k.term, body: k.definition }))
-                : s.classification.map((c, i) => ({ numeral: String(i + 1).padStart(2, '0'), headline: c.category, body: c.description }));
+          const cardItems = (
+            (s.steps && s.steps.length > 0 && s.steps.map((t, i) => ({ numeral: String(i + 1).padStart(2, '0'), headline: '', body: t }))) ||
+            (s.keyTerms && s.keyTerms.length > 0 && s.keyTerms.map((k, i) => ({ numeral: String(i + 1).padStart(2, '0'), headline: k.term, body: k.definition }))) ||
+            (s.classification && s.classification.length > 0 && s.classification.map((c, i) => ({ numeral: String(i + 1).padStart(2, '0'), headline: c.category, body: c.description }))) ||
+            null
+          );
+          const hasSimpleText =
+            !!s.definition || !!s.explanation ||
+            (s.examples && s.examples.length > 0) ||
+            (s.bullets && s.bullets.length > 0) ||
+            (s.stats && s.stats.length > 0) ||
+            !!s.formula;
+
+          if (theme && cardItems && hasSimpleText) {
+            console.warn(`  Themed card layout skipped for "${s.headline}": slide also has text blocks; using standard layout.`);
+          }
+
+          if (theme && cardItems && !hasSimpleText) {
+            const items = cardItems;
 
             const sl = pres.addSlide({ masterName: 'CONTENT' });
             renderContentChrome(sl);
