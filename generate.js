@@ -362,7 +362,7 @@ pres.defineSlideMaster({
 pres.defineSlideMaster({
   title: 'SECTION',
   background: { color: c.sectionBg },
-  objects: [
+  objects: theme ? [] : [
     // Decorative diagonal-like bar (using rects)
     { rect: { x: 0, y: 0, w: slideW * 0.3, h: '100%', fill: { color: c.accent, transparency: 85 } } },
     // Bottom accent
@@ -1005,13 +1005,9 @@ async function buildSlides() {
             x: textX, y: bodyY, w: textW, h: quoteH, fill: theme.colors.paper, outline: theme.colors.ink
           });
           const paperInk = rtheme.contrastInk(theme.colors.paper);
-          sl.addText('\u201C', hasBullets ? {
-            x: textX + 0.3, y: bodyY + 0.1, w: 2.0, h: 1.7,
-            fontFace: theme.fonts.display.face, fontSize: 120, bold: true,
-            color: rtheme.paletteColor(theme, 'magenta'), transparency: 25, margin: 0
-          } : {
-            x: textX + 0.3, y: bodyY - 0.35, w: 2.4, h: 2.2,
-            fontFace: theme.fonts.display.face, fontSize: 200, bold: true,
+          sl.addText('\u201C', {
+            x: textX + 0.3, y: bodyY + 0.05, w: 1.6, h: hasBullets ? 1.2 : 1.6,
+            fontFace: theme.fonts.display.face, fontSize: hasBullets ? 100 : 130, bold: true,
             color: rtheme.paletteColor(theme, 'magenta'), transparency: 25, margin: 0
           });
           sl.addText(s.quote.text, {
@@ -1745,12 +1741,12 @@ async function buildSlides() {
                 const n = s.stats.length;
                 const gap = 0.22;
                 const w = (textW - gap * (n - 1)) / n;
-                const fills = ['orange', 'mustard', 'paper', 'teal'];
+                const fills = ['orange', 'mustard', 'teal', 'sienna'];
                 s.stats.forEach((stat, i) => {
                   const x = textX + i * (w + gap);
                   const key = fills[i % fills.length];
-                  const fill = key === 'paper' ? theme.colors.paper : rtheme.paletteColor(theme, key);
-                  const ink = key === 'paper' ? rtheme.contrastInk(fill) : rtheme.paletteInk(theme, key);
+                  const fill = rtheme.paletteColor(theme, key);
+                  const ink = rtheme.paletteInk(theme, key);
                   rtheme.drawTablet(sl, pres, theme, { x, y: bodyY, w, h: statsTabletH, fill });
                   sl.addText(stat.value, {
                     x: x + 0.2, y: bodyY + 0.18, w: w - 0.4, h: 1.05,
