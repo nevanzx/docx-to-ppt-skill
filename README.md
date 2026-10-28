@@ -40,7 +40,7 @@ Configuration is **optional** — the skill ships with sensible defaults (Light 
 node server.js path/to/config.json
 ```
 
-The configurator lets you pick a theme preset, customize colors and fonts, enable images, set max slides, and more.
+The configurator lets you pick a theme preset, customize colors and fonts, enable images, and more.
 
 ### Via `config.json` directly
 
@@ -64,9 +64,7 @@ Create a `config.json` alongside your DOCX files:
     "body": { "face": "Calibri", "size": 16 }
   },
   "layout": "16x9",
-  "images": { "enabled": true, "pexelsKey": "YOUR_API_KEY" },
-  "logo": null,
-  "maxSlides": 0
+  "images": { "enabled": true, "pexelsKey": "YOUR_API_KEY" }
 }
 ```
 
@@ -82,13 +80,13 @@ node generate.js --list-themes
 ```
 
 - The AI picks a theme from the document's subject and audience; override it with `--theme <slug>`.
-- A theme overrides `colors` and `fonts` in `config.json`; `layout`, `images`, `logo`, and `maxSlides` still apply.
-- Available slugs out of the box: `stencil-tablet`, `blue-professional`, `signal`. Drop-in themes live in `themes/`.
+- A theme overrides `colors` and `fonts` in `config.json`; `layout` and `images` still apply.
+- Built-in slug: `stencil-tablet`. Example imported themes committed under `themes/`: `blue-professional`, `signal`. Other drop-in themes also live in `themes/`.
 
 ## Fonts
 
-Themed decks rely on the fonts bundled in `fonts/`. Install them once, per user,
-without admin rights:
+`fonts/` bundles only the `stencil-tablet` set: Stardos Stencil, Bowlby One,
+Barlow Condensed, and Inter. Install them once, per user, without admin rights:
 
 ```powershell
 .\install-fonts.ps1
@@ -96,6 +94,10 @@ without admin rights:
 
 Fonts are not embedded in the `.pptx`; machines without them substitute. See
 `fonts/README.md`.
+
+Imported themes reference their own upstream fonts, which are not bundled. The
+importer prints `FONTS REQUIRED:`; install those families separately for a
+faithful render.
 
 ## Importing themes
 
@@ -111,11 +113,18 @@ Three layout additions round out a deck:
 
 ```json
 { "type": "agenda", "heading": "What we'll cover",
-  "items": [ { "label": "Findings", "sublabel": "Why retention fell" } ] }
+  "items": [
+    { "label": "Findings", "sublabel": "Why retention fell" },
+    { "label": "Model", "sublabel": "What we changed" },
+    { "label": "Results", "sublabel": "What moved" }
+  ] }
 
 { "type": "cta", "heading": "Next steps",
   "body": "Three things to unblock launch.",
-  "steps": [ { "title": "Audit onboarding", "detail": "Two weeks, three interviews" } ] }
+  "steps": [
+    { "title": "Audit onboarding", "detail": "Two weeks, three interviews" },
+    { "title": "Fix the email", "detail": "Rewrite and A/B test" }
+  ] }
 
 { "chart": { "kind": "line", "categories": ["Q1", "Q2", "Q3", "Q4"],
   "series": [ { "name": "Retention", "values": [82, 76, 71, 68] } ], "yLabel": "%" } }
@@ -123,7 +132,7 @@ Three layout additions round out a deck:
 
 - `agenda`: 3-6 items; at most one per deck.
 - `cta`: 2-4 steps; at most one per deck.
-- `chart`: a structured content field (`kind`: `line`, `bar`, or `column`); 2-8 unique categories, 1-3 series, values matching the category count.
+- `chart`: a structured content field (`kind`: `line`, `bar`, or `column`); 2-8 categories, 1-3 series, values matching the category count.
 
 ## How It Works
 
@@ -166,7 +175,7 @@ DOCX file
 | `themes.js` | Theme registry — built-in tokens plus drop-in `themes/*.theme.json` |
 | `render/theme.js` | Theme-aware drawing helpers (chrome, tablets, numerals, cards) |
 | `themes/` | Drop-in theme JSON files |
-| `fonts/` + `install-fonts.ps1` | Bundled OFL fonts and the per-user installer |
+| `fonts/` + `install-fonts.ps1` | Bundled `stencil-tablet` fonts (Stardos Stencil, Bowlby One, Barlow Condensed, Inter) and the per-user installer |
 | `scripts/import-theme.js` | Importer for `zarazhangrui/beautiful-html-templates` |
 | `server.js` | Express server for the visual configurator UI |
 | `configurator.html` | Visual configurator — theme presets, color pickers, font controls |
@@ -187,7 +196,7 @@ DOCX file
 | Not a .docx file | Error: "This doesn't appear to be a DOCX file." |
 | Near-empty document (< 200 words) | Exits early — not enough content |
 | No clear hierarchy detected | Falls back to paragraph clusters (~5 paragraphs per slide) |
-| Very long document (>50 subtopics) | Warns about slide count; truncates if maxSlides is set |
+| Very long document (>50 subtopics) | Warns about slide count; truncates only if the user requests a limit |
 | mammoth extraction fails | Falls back to python-docx |
 | generate.js fails | Shows the error; does not proceed |
 

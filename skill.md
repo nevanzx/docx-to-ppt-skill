@@ -21,7 +21,7 @@ Convert any DOCX document into a professionally styled .pptx presentation. AI ex
 ## Themes
 
 Decks can be generated with a named visual theme. Themes supply colors, fonts,
-chrome, and card styling; the 17 content layouts stay the same.
+chrome, and card styling; the existing content layouts are unchanged.
 
 ```bash
 node "${CLAUDE_SKILL_DIR}/generate.js" "<spec>" --config "config.json" \
@@ -34,10 +34,12 @@ node "${CLAUDE_SKILL_DIR}/generate.js" --list-themes
 - `stencil-tablet` — bone paper, stencil headlines, saturated earth blocks.
   Best for archival, museum, research, heritage, manifesto, and
   cultural-institution material.
-- Themes require their fonts installed. Run `.\install-fonts.ps1` once (see
-  `fonts/README.md`). Missing fonts are substituted by PowerPoint.
-- A theme overrides `colors` and `fonts` in `config.json`; `layout`, `images`,
-  `logo`, and `maxSlides` still apply.
+- Themes require their fonts installed. Run `.\install-fonts.ps1` once for the
+  bundled `stencil-tablet` set (see `fonts/README.md`). Imported themes need
+  their own upstream fonts, which the installer does not cover. Missing fonts
+  are substituted by PowerPoint.
+- A theme overrides `colors` and `fonts` in `config.json`; `layout` and `images`
+  still apply.
 - More themes can be imported from `zarazhangrui/beautiful-html-templates`:
   `node scripts/import-theme.js <slug>`.
 
@@ -487,13 +489,20 @@ Take the outline and expand each subtopic into a complete slide entry. Output a 
 // agenda — table-of-contents slide (3-6 items, at most one per deck)
 { "type": "agenda",
   "heading": "What we'll cover",
-  "items": [ { "label": "Findings", "sublabel": "Why retention fell" } ] }
+  "items": [
+    { "label": "Findings", "sublabel": "Why retention fell" },
+    { "label": "Model", "sublabel": "What we changed" },
+    { "label": "Results", "sublabel": "What moved" }
+  ] }
 
 // cta — closing / next-steps slide (2-4 steps, at most one per deck)
 { "type": "cta",
   "heading": "Next steps",
   "body": "Optional one-liner",
-  "steps": [ { "title": "Audit onboarding", "detail": "Two weeks, 3 interviews" } ] }
+  "steps": [
+    { "title": "Audit onboarding", "detail": "Two weeks, 3 interviews" },
+    { "title": "Fix the email", "detail": "Rewrite and A/B test" }
+  ] }
 ```
 
 **Content rules — field-level validation:**
@@ -530,7 +539,7 @@ Take the outline and expand each subtopic into a complete slide entry. Output a 
 
 - `table`: Use when the source presents **structured data in rows and columns** — comparison matrices, feature grids, or any data best viewed in tabular format. Requires `headers` (array of column labels) and `rows` (array of arrays, one per data row). First column is bolded for label-style tables; alternating rows get subtle background shading. Best for 2-5 columns and 2-8 data rows.
 
-- `chart`: Use when the source presents a **trend or comparison across categories** and the numbers are the point — quarterly retention, revenue by segment, growth over time. `kind` is `line`, `bar`, or `column`; `categories` needs 2-8 unique labels; `series` needs 1-3 entries, each with numeric `values` matching the category count. `yLabel` is optional (e.g. `"%"`). Renders as a native, editable PowerPoint chart. Counts as a structured field, so the one-per-slide rule applies.
+- `chart`: Use when the source presents a **trend or comparison across categories** and the numbers are the point — quarterly retention, revenue by segment, growth over time. `kind` is `line`, `bar`, or `column`; `categories` needs 2-8 labels; `series` needs 1-3 entries, each with numeric `values` matching the category count. `yLabel` is optional (e.g. `"%"`). Renders as a native, editable PowerPoint chart. Counts as a structured field, so the one-per-slide rule applies.
 
 - `agenda`: Use as a **table-of-contents slide** after the title or first section. 3-6 items, each with a `label` (the topic) and an optional `sublabel` (the promise). At most one agenda slide per deck.
 
@@ -570,7 +579,7 @@ BASENAME=$(basename "<source>.docx" .docx)
 node "${CLAUDE_SKILL_DIR}/generate.js" "${OUTDIR}/${BASENAME}.slidespec.json" --config "config.json" --output "${OUTDIR}/${BASENAME}.pptx" --theme stencil-tablet
 ```
 
-Replace `stencil-tablet` with the chosen slug; omit `--theme` entirely to use the unthemed `config.json` colors and fonts. A theme overrides `colors` and `fonts`, while `layout`, `images`, `logo`, and `maxSlides` still apply.
+Replace `stencil-tablet` with the chosen slug; omit `--theme` entirely to use the unthemed `config.json` colors and fonts. A theme overrides `colors` and `fonts`, while `layout` and `images` still apply.
 
 To regenerate only specific slides (e.g., after tweaking content for slides 5-7):
 ```bash
@@ -603,6 +612,6 @@ Tell the user:
 | File is not .docx | Error: "This doesn't appear to be a DOCX file." |
 | DOCX near-empty (<200 words) | "Only N words — not enough content for meaningful slides." Exit. |
 | No hierarchy detected | Fall back to paragraph clusters (~5 paragraphs per slide). Warn user. |
-| Very long DOCX (>50 subtopics) | Warn about slide count. If config has maxSlides set, truncate to that limit. |
+| Very long DOCX (>50 subtopics) | Warn about slide count. Truncate only if the user asks for a limit. |
 | generate.js fails | Show the error. Do not proceed. |
 | mammoth fails | Fall back to python-docx (see Step 1). |

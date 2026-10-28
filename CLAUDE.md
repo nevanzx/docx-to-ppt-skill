@@ -89,7 +89,7 @@ The skill supports the layout types below. Pick the right one per slide:
 - **bullets**: 0-3 supporting points max. Don't cram.
 - **agenda**: 3-6 items (label required, sublabel optional). At most one per deck.
 - **cta**: 2-4 steps (title required, detail optional). At most one per deck.
-- **chart**: `kind` line/bar/column; 2-8 unique categories; 1-3 series with numeric values matching the category count.
+- **chart**: `kind` line/bar/column; 2-8 categories; 1-3 series with numeric values matching the category count.
 
 ## Config
 
@@ -103,8 +103,8 @@ The skill supports the layout types below. Pick the right one per slide:
 - `node generate.js --list-themes` lists available slugs; `--theme` is optional
 - `stencil-tablet` — bone paper, stencil headlines, saturated earth blocks; best for archival, museum, research, heritage, and cultural-institution material
 - **AI picks the theme** from subject/audience and states it in the report; the user can override with `--theme`
-- A theme overrides `colors` and `fonts`; `layout`, `images`, `logo`, and `maxSlides` still apply
-- **Prerequisite:** run `.\install-fonts.ps1` once (see `fonts/README.md`); missing fonts are substituted by PowerPoint
+- A theme overrides `colors` and `fonts`; `layout` and `images` still apply
+- **Prerequisite:** run `.\install-fonts.ps1` once for the bundled `stencil-tablet` fonts (see `fonts/README.md`); imported themes need their own upstream fonts; missing fonts are substituted by PowerPoint
 - Import more themes: `node scripts/import-theme.js <slug>` (from `zarazhangrui/beautiful-html-templates`)
 
 ## Edge Cases
@@ -116,7 +116,7 @@ The skill supports the layout types below. Pick the right one per slide:
 | Not a .docx | Report: not a DOCX file |
 | < 200 words | Exit: not enough content |
 | No hierarchy found | Fall back to paragraph clusters |
-| > 50 subtopics | Warn; truncate if maxSlides set |
+| > 50 subtopics | Warn; truncate only if the user asks for a limit |
 | mammoth fails | Fall back to python-docx |
 | generate.js fails | Show error; don't proceed |
 
