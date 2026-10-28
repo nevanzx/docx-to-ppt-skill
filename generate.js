@@ -469,7 +469,6 @@ function splitBodyParts(bodyParts) {
 // --- Build slides ---
 async function buildSlides() {
   let slideNum = 0;
-  const counterSlides = [];
 
   for (const s of slides) {
     slideNum++;
@@ -519,20 +518,20 @@ async function buildSlides() {
         } else {
           const sl = pres.addSlide({ masterName: 'TITLE' });
           const { x, top, bottom } = theme.chrome.margins;
-          const titleType = theme.type.title || {};
-          const subtitleType = theme.type.subtitle || { size: 16 };
-          const sourceType = theme.type.source || { size: 16, upper: true, charSpacing: 1.2 };
-          const dateType = theme.type.date || { size: 18, upper: true };
+          const titleType = { size: 54, upper: true, charSpacing: -1, ...(theme.type.title || {}) };
+          const subtitleType = { size: 16, ...(theme.type.subtitle || {}) };
+          const sourceType = { size: 16, upper: true, charSpacing: 1.2, ...(theme.type.source || {}) };
+          const dateType = { size: 18, upper: true, ...(theme.type.date || {}) };
           sl.background = { color: theme.colors.background };
           sl.addShape(pres.ShapeType.roundRect, {
             x, y: top + 0.05, w: 0.56, h: 0.56,
             fill: { color: theme.colors.palette.orange }, rectRadius: 0.11
           });
-          sl.addText(rtheme.upper(s.headline, theme.type.title.upper), {
+          sl.addText(rtheme.upper(s.headline, titleType.upper), {
             x, y: 1.55, w: slideW - 2 * x, h: 2.6,
-            fontFace: theme.fonts.display.face, fontSize: theme.type.title.size,
+            fontFace: theme.fonts.display.face, fontSize: titleType.size,
             bold: true, color: theme.colors.ink, valign: 'bottom',
-            align: 'left', lineSpacingMultiple: 0.92, charSpacing: titleType.charSpacing ?? -1,
+            align: 'left', lineSpacingMultiple: 0.92, charSpacing: titleType.charSpacing,
             margin: 0, fit: 'shrink'
           });
           if (s.subtitle) {
@@ -597,7 +596,6 @@ async function buildSlides() {
             eyebrow: `Section ${String(s.number || slideNum).padStart(2, '0')}`,
             meta: '', deckTitle
           });
-          counterSlides.push(sl);
           sl.addText(rtheme.upper(s.heading, theme.type.section.upper), {
             x: 4.6, y: 2.1, w: slideW - 4.6 - x, h: 2.4,
             fontFace: theme.fonts.display.face, fontSize: theme.type.section.size,
@@ -665,7 +663,6 @@ async function buildSlides() {
             slideW, slideH, slideNum, total: totalSlides,
             eyebrow: s.topicHeading || '', meta: '', deckTitle
           });
-          counterSlides.push(sl);
           sl.addText(rtheme.upper(s.headline, theme.type.headline.upper), {
             x: m.x, y: 0.78, w: slideW - 2 * m.x, h: 1.0,
             fontFace: theme.fonts.display.face, fontSize: theme.type.headline.size,
@@ -1418,13 +1415,19 @@ async function buildSlides() {
     }
   }
 
-  // --- Page counters (post-pass: overflow slides included exactly once) ---
+  // --- Page counters (post-pass over every emitted slide) ---
   if (theme && rtheme && theme.chrome.pageNumbers) {
-    counterSlides.forEach((sl, i) => rtheme.drawCounter(sl, theme, {
-      slideNum: i + 2,
-      total: counterSlides.length + (slides.some(x => x.type === 'title') ? 1 : 0),
-      slideW, slideH
-    }));
+    const emitted = pres.slides;
+    const firstIsTitle = slides[0] && slides[0].type === 'title';
+    emitted.forEach((sl, i) => {
+      if (firstIsTitle && i === 0) return; // cover keeps no counter
+      rtheme.drawCounter(sl, theme, {
+        slideNum: i + 1,
+        total: emitted.length,
+        slideW,
+        slideH
+      });
+    });
   }
 
   // --- Write output ---
