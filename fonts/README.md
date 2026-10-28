@@ -5,8 +5,8 @@ All fonts here are licensed under the SIL Open Font License 1.1 (see `OFL.txt`).
 | Family | Face(s) | Used for |
 |---|---|---|
 | Stardos Stencil | Bold, Regular | headlines, numerals |
-| Bowlby One | Regular | oversized quote marks |
-| Barlow Condensed | Bold, SemiBold | eyebrows, chrome, legends |
+| Bowlby One | Regular | bundled but not referenced by any theme |
+| Barlow Condensed | Regular, SemiBold, Bold | eyebrows, chrome, legends |
 | Inter | Regular, SemiBold | body |
 
 ## Install (Windows, per-user, no admin)

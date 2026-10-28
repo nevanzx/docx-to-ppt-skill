@@ -38,8 +38,8 @@ node "${CLAUDE_SKILL_DIR}/generate.js" --list-themes
   bundled `stencil-tablet` set (see `fonts/README.md`). Imported themes need
   their own upstream fonts, which the installer does not cover. Missing fonts
   are substituted by PowerPoint.
-- A theme overrides `colors` and `fonts` in `config.json`; `layout` and `images`
-  still apply.
+- A theme overrides `colors` and `fonts` in `config.json`; `layout` still
+  applies. Images apply to unthemed decks only — themes render without photos.
 - More themes can be imported from `zarazhangrui/beautiful-html-templates`:
   `node scripts/import-theme.js <slug>`.
 
@@ -579,7 +579,7 @@ BASENAME=$(basename "<source>.docx" .docx)
 node "${CLAUDE_SKILL_DIR}/generate.js" "${OUTDIR}/${BASENAME}.slidespec.json" --config "config.json" --output "${OUTDIR}/${BASENAME}.pptx" --theme stencil-tablet
 ```
 
-Replace `stencil-tablet` with the chosen slug; omit `--theme` entirely to use the unthemed `config.json` colors and fonts. A theme overrides `colors` and `fonts`, while `layout` and `images` still apply.
+Replace `stencil-tablet` with the chosen slug; omit `--theme` entirely to use the unthemed `config.json` colors and fonts. A theme overrides `colors` and `fonts`, while `layout` still applies. Images apply to unthemed decks only — themes render without photos.
 
 To regenerate only specific slides (e.g., after tweaking content for slides 5-7):
 ```bash

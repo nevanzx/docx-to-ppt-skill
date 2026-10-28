@@ -7,21 +7,36 @@ function upper(text, on) {
   return on === false ? String(text) : String(text).toUpperCase();
 }
 
-function contrastInk(hex) {
+function luminance(hex) {
   const h = String(hex || '').replace('#', '');
-  if (h.length !== 6) return '0A0A0A';
+  if (!/^[0-9a-fA-F]{6}$/.test(h)) return -1;
   const to = (i) => parseInt(h.slice(i, i + 2), 16) / 255;
   const lin = (c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
-  const L = 0.2126 * lin(to(0)) + 0.7152 * lin(to(2)) + 0.0722 * lin(to(4));
-  return L > 0.45 ? '0A0A0A' : 'F4EFE0';
+  return 0.2126 * lin(to(0)) + 0.7152 * lin(to(2)) + 0.0722 * lin(to(4));
 }
 
-function paletteColor(theme, preferred) {
+function contrastRatio(a, b) {
+  const hi = Math.max(a, b);
+  const lo = Math.min(a, b);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+function contrastInk(theme, hex) {
+  const text = (theme && theme.colors && theme.colors.text) || '0A0A0A';
+  const paper = (theme && theme.colors && theme.colors.paper) || 'F4EFE0';
+  const fillL = luminance(hex);
+  if (fillL < 0) return text;
+  const textL = luminance(text);
+  const paperL = luminance(paper);
+  if (textL < 0) return paperL >= 0 ? paper : text;
+  if (paperL < 0) return text;
+  return contrastRatio(fillL, textL) >= contrastRatio(fillL, paperL) ? text : paper;
+}
+
+function paletteColor(theme, preferred, index = 0) {
   const palette = theme.colors && theme.colors.palette;
-  const cycle = (theme.chrome && theme.chrome.accentCycle) || [];
   if (palette && palette[preferred]) return palette[preferred];
-  if (palette && cycle[0] && palette[cycle[0]]) return palette[cycle[0]];
-  return theme.colors.accent;
+  return accentAt(theme, index).fill;
 }
 
 function paletteInk(theme, preferred) {
@@ -29,21 +44,21 @@ function paletteInk(theme, preferred) {
   const cycle = (theme.chrome && theme.chrome.accentCycle) || [];
   const resolved = palette[preferred] ? preferred : (cycle[0] || 'accent');
   const fill = palette[preferred] || palette[resolved] || theme.colors.accent;
-  return (theme.colors.paletteInk && theme.colors.paletteInk[resolved]) || contrastInk(fill);
+  return (theme.colors.paletteInk && theme.colors.paletteInk[resolved]) || contrastInk(theme, fill);
 }
 
 function accentAt(theme, i) {
   const keys = (theme.chrome && theme.chrome.accentCycle) || [];
   if (keys.length === 0) {
     const fill = theme.colors.accent;
-    return { key: 'accent', fill, ink: contrastInk(fill) };
+    return { key: 'accent', fill, ink: contrastInk(theme, fill) };
   }
   const key = keys[i % keys.length];
   const fill = (theme.colors.palette && theme.colors.palette[key]) || theme.colors.accent;
   return {
     key,
     fill,
-    ink: (theme.colors.paletteInk && theme.colors.paletteInk[key]) || contrastInk(fill)
+    ink: (theme.colors.paletteInk && theme.colors.paletteInk[key]) || contrastInk(theme, fill)
   };
 }
 
@@ -128,7 +143,7 @@ function drawCard(sl, pres, theme, o) {
     ? ((theme.colors.palette && theme.colors.palette[o.fillKey]) || theme.colors.paper)
     : a.fill;
   const ink = o.fillKey
-    ? ((theme.colors.paletteInk && theme.colors.paletteInk[o.fillKey]) || contrastInk(fill))
+    ? ((theme.colors.paletteInk && theme.colors.paletteInk[o.fillKey]) || contrastInk(theme, fill))
     : a.ink;
 
   drawTablet(sl, pres, theme, { x: o.x, y: o.y, w: o.w, h: o.h, fill, radius: o.radius });

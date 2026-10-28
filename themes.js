@@ -152,6 +152,9 @@ function normalizeTheme(t) {
 
   const chrome = t.chrome && typeof t.chrome === 'object' && !Array.isArray(t.chrome) ? t.chrome : {};
   t.chrome = chrome;
+  // chrome.preset selects the title/section grammar. 'stencil-tablet' draws the
+  // orange mark and the stencil-specific title placement; 'generic' uses a plain
+  // left-aligned title with no mark. Section geometry is shared by both presets.
   if (!chrome.preset) chrome.preset = 'generic';
   if (!Array.isArray(chrome.accentCycle) || chrome.accentCycle.length === 0) {
     const paletteKeys = Object.keys(palette);
@@ -166,6 +169,14 @@ function normalizeTheme(t) {
   if (typeof chrome.radius !== 'number') chrome.radius = 0.12;
   if (typeof chrome.hairline !== 'number') chrome.hairline = 1.5;
   if (typeof chrome.pageNumbers !== 'boolean') chrome.pageNumbers = true;
+
+  // Light themes whose paper matches the background need an explicit hairline,
+  // otherwise tablets and cards are invisible against the page.
+  const paperL = luminance(colors.paper);
+  const backgroundL = luminance(colors.background);
+  if (paperL >= 0 && backgroundL >= 0 && Math.abs(paperL - backgroundL) < 0.05) {
+    chrome.outline = true;
+  }
 
   return { theme: t };
 }

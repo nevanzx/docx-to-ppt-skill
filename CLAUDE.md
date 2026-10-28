@@ -103,7 +103,7 @@ The skill supports the layout types below. Pick the right one per slide:
 - `node generate.js --list-themes` lists available slugs; `--theme` is optional
 - `stencil-tablet` — bone paper, stencil headlines, saturated earth blocks; best for archival, museum, research, heritage, and cultural-institution material
 - **AI picks the theme** from subject/audience and states it in the report; the user can override with `--theme`
-- A theme overrides `colors` and `fonts`; `layout` and `images` still apply
+- A theme overrides `colors` and `fonts`; `layout` still applies. Images apply to unthemed decks only — themes render without photos
 - **Prerequisite:** run `.\install-fonts.ps1` once for the bundled `stencil-tablet` fonts (see `fonts/README.md`); imported themes need their own upstream fonts; missing fonts are substituted by PowerPoint
 - Import more themes: `node scripts/import-theme.js <slug>` (from `zarazhangrui/beautiful-html-templates`)
 

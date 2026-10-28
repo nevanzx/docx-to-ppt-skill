@@ -80,7 +80,7 @@ node generate.js --list-themes
 ```
 
 - The AI picks a theme from the document's subject and audience; override it with `--theme <slug>`.
-- A theme overrides `colors` and `fonts` in `config.json`; `layout` and `images` still apply.
+- A theme overrides `colors` and `fonts` in `config.json`; `layout` still applies. Images apply to unthemed decks only — themes render without photos.
 - Built-in slug: `stencil-tablet`. Example imported themes committed under `themes/`: `blue-professional`, `signal`. Other drop-in themes also live in `themes/`.
 
 ## Fonts

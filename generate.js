@@ -151,6 +151,11 @@ function validateSlideSpec(slides) {
         errors.push(`${label}: "keyTerms" should have 3-6 entries, got ${s.keyTerms.length}.`);
       }
 
+      // classification should be 2-5 items
+      if (s.classification && (s.classification.length < 2 || s.classification.length > 5)) {
+        errors.push(`${label}: "classification" must have 2-5 entries, got ${s.classification.length}.`);
+      }
+
       // table must have headers and rows
       if (s.table) {
         if (!s.table.headers || !Array.isArray(s.table.headers) || s.table.headers.length === 0) {
@@ -169,6 +174,17 @@ function validateSlideSpec(slides) {
         }
         if (!Array.isArray(ch.categories) || ch.categories.length < 2 || ch.categories.length > 8) {
           errors.push(`${label}: chart "categories" must have 2-8 entries.`);
+        } else {
+          const seen = new Set();
+          const duplicates = new Set();
+          ch.categories.forEach(cat => {
+            const key = String(cat);
+            if (seen.has(key)) duplicates.add(key);
+            seen.add(key);
+          });
+          if (duplicates.size > 0) {
+            errors.push(`${label}: chart "categories" must be unique; duplicate(s): ${[...duplicates].join(', ')}.`);
+          }
         }
         if (!Array.isArray(ch.series) || ch.series.length < 1 || ch.series.length > 3) {
           errors.push(`${label}: chart "series" must have 1-3 entries.`);
@@ -190,7 +206,7 @@ function validateSlideSpec(slides) {
       if (!s.bullets || s.bullets.length === 0) {
         errors.push(`${label}: takeaways slide missing "bullets" (need 2-5 key points).`);
       } else if (s.bullets.length < 2 || s.bullets.length > 5) {
-        errors.push(`${label}: takeaways "bullets" must have 2-5 key points, got ${s.bullets.length}.`);
+        console.warn(`${label}: takeaways has ${s.bullets.length} bullets (recommended 2-5); rendering anyway.`);
       }
     }
 
@@ -235,7 +251,6 @@ validateSlideSpec(slides);
 // configurators may store palette preset names there ("light", "dark",
 // "corporate", "minimal"), which are NOT registry slugs. Those values are
 // ignored with a warning and config.colors/config.fonts apply as before.
-let themeSlug = '';
 const theme = themeArg
   ? getTheme(themeArg)
   : (config.theme ? getTheme(config.theme) : undefined);
@@ -248,12 +263,11 @@ if (!themeArg && config.theme && !theme) {
   console.warn(`Ignoring unknown config theme "${config.theme}"; using config colors/fonts.`);
 }
 if (theme) {
-  themeSlug = theme.slug;
   console.log(`Theme: ${theme.name} (${theme.slug})`);
 }
 
-// --- Warn about missing theme fonts (non-blocking) ---
-if (theme) {
+// --- Warn about missing theme fonts (non-blocking, Windows only) ---
+if (theme && process.platform === 'win32') {
   const fontDirs = ['C:\\Windows\\Fonts'];
   if (process.env.LOCALAPPDATA) {
     fontDirs.push(path.join(process.env.LOCALAPPDATA, 'Microsoft', 'Windows', 'Fonts'));
@@ -611,20 +625,25 @@ async function buildSlides() {
           const sourceType = { size: 16, upper: true, charSpacing: 1.2, ...(theme.type.source || {}) };
           const dateType = { size: 18, upper: true, ...(theme.type.date || {}) };
           sl.background = { color: theme.colors.background };
-          sl.addShape(pres.ShapeType.roundRect, {
-            x, y: top + 0.05, w: 0.56, h: 0.56,
-            fill: { color: rtheme.paletteColor(theme, 'orange') }, rectRadius: 0.11
-          });
+          const stencilTitle = theme.chrome.preset === 'stencil-tablet';
+          if (stencilTitle) {
+            sl.addShape(pres.ShapeType.roundRect, {
+              x, y: top + 0.05, w: 0.56, h: 0.56,
+              fill: { color: rtheme.paletteColor(theme, 'orange') }, rectRadius: 0.11
+            });
+          }
+          const titleY = stencilTitle ? 1.55 : top + 0.6;
+          const titleH = stencilTitle ? 2.6 : 2.2;
           sl.addText(rtheme.upper(s.headline, titleType.upper), {
-            x, y: 1.55, w: slideW - 2 * x, h: 2.6,
+            x, y: titleY, w: slideW - 2 * x, h: titleH,
             fontFace: theme.fonts.display.face, fontSize: titleType.size,
-            bold: true, color: theme.colors.ink, valign: 'bottom',
+            bold: true, color: theme.colors.ink, valign: stencilTitle ? 'bottom' : 'top',
             align: 'left', lineSpacingMultiple: 0.92, charSpacing: titleType.charSpacing,
             margin: 0, fit: 'shrink'
           });
           if (s.subtitle) {
             sl.addText(s.subtitle, {
-              x, y: 4.35, w: slideW * 0.6, h: 0.9,
+              x, y: stencilTitle ? 4.35 : titleY + titleH + 0.15, w: slideW * 0.6, h: 0.9,
               fontFace: theme.fonts.body.face, fontSize: subtitleType.size, color: theme.colors.ink,
               valign: 'top', margin: 0, lineSpacingMultiple: 1.3
             });
@@ -700,7 +719,7 @@ async function buildSlides() {
       case 'content': {
         // Pre-fetch image before slide creation
         let imgUrl = null;
-        if (config.images.enabled && s.imageKeyword) {
+        if (!theme && config.images.enabled && s.imageKeyword) {
           imgUrl = await fetchPexelsImage(s.imageKeyword, config.images.pexelsKey);
         }
 
@@ -855,7 +874,7 @@ async function buildSlides() {
             sides.forEach(({ heading, points, fillKey, index }, i) => {
               const x = textX + i * (colW + gap);
               const a = rtheme.accentAt(theme, index);
-              const fill = (theme.colors.palette && theme.colors.palette[fillKey]) || a.fill;
+              const fill = rtheme.paletteColor(theme, fillKey, index);
               const ink = (theme.colors.paletteInk && theme.colors.paletteInk[fillKey]) || a.ink;
               rtheme.drawTablet(sl, pres, theme, { x, y: bodyY, w: colW, h: bodyH, fill });
               sl.addText(rtheme.upper(heading, theme.type.cardHeadline.upper), {
@@ -939,7 +958,8 @@ async function buildSlides() {
               sl.addShape(pres.ShapeType.ellipse, { x: lineX - 0.07, y: y + 0.16, w: 0.16, h: 0.16, fill: { color: a.fill } });
               sl.addText(rtheme.upper(e.date, true), {
                 x: textX, y: y + 0.1, w: 1.35, h: 0.3,
-                fontFace: theme.fonts.display.face, fontSize: theme.type.numeral.size - 34,
+                fontFace: theme.fonts.display.face,
+                fontSize: Math.max(10, Math.min(28, theme.type.date.size)),
                 bold: true, color: theme.colors.ink, align: 'right', valign: 'middle', margin: 0
               });
               rtheme.drawTablet(sl, pres, theme, {
@@ -1004,7 +1024,7 @@ async function buildSlides() {
           rtheme.drawTablet(sl, pres, theme, {
             x: textX, y: bodyY, w: textW, h: quoteH, fill: theme.colors.paper, outline: theme.colors.ink
           });
-          const paperInk = rtheme.contrastInk(theme.colors.paper);
+          const paperInk = rtheme.contrastInk(theme, theme.colors.paper);
           sl.addText('\u201C', {
             x: textX + 0.3, y: bodyY + 0.05, w: 1.6, h: hasBullets ? 1.2 : 1.6,
             fontFace: theme.fonts.display.face, fontSize: hasBullets ? 100 : 130, bold: true,
@@ -1745,7 +1765,7 @@ async function buildSlides() {
                 s.stats.forEach((stat, i) => {
                   const x = textX + i * (w + gap);
                   const key = fills[i % fills.length];
-                  const fill = rtheme.paletteColor(theme, key);
+                  const fill = rtheme.paletteColor(theme, key, i);
                   const ink = rtheme.paletteInk(theme, key);
                   rtheme.drawTablet(sl, pres, theme, { x, y: bodyY, w, h: statsTabletH, fill });
                   sl.addText(stat.value, {
@@ -1926,8 +1946,8 @@ async function buildSlides() {
           const paneTop = m.top;
           const paneBot = slideH - m.bottom - 0.45;
           const paneH = paneBot - paneTop;
-          const leftFill = rtheme.paletteColor(theme, 'teal');
-          const rightFill = rtheme.paletteColor(theme, 'orange');
+          const leftFill = rtheme.paletteColor(theme, 'teal', 0);
+          const rightFill = rtheme.paletteColor(theme, 'orange', 1);
           const leftInk = rtheme.paletteInk(theme, 'teal');
           const rightInk = rtheme.paletteInk(theme, 'orange');
           rtheme.drawTablet(sl, pres, theme, { x: m.x, y: paneTop, w: leftW, h: paneH, fill: leftFill, radius: theme.chrome.radius });

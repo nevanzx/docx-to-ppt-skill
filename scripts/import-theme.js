@@ -7,6 +7,10 @@ const USAGE = 'Usage: node scripts/import-theme.js <slug> [--repo <dir>] [--out 
 
 const [slug, ...rest] = process.argv.slice(2);
 if (!slug) { console.error(USAGE); process.exit(1); }
+if (!/^[a-z0-9-]+$/.test(slug)) {
+  console.error(`Invalid slug "${slug}": use lowercase letters, digits, and hyphens only.`);
+  process.exit(1);
+}
 
 const repoIdx = rest.indexOf('--repo');
 const outIdx = rest.indexOf('--out');
@@ -18,7 +22,7 @@ if (outIdx >= 0 && (!outFile || outFile.startsWith('--'))) { console.error(USAGE
 
 async function read(rel) {
   if (repo) return fs.readFileSync(path.join(repo, 'templates', slug, rel), 'utf-8');
-  const res = await fetch(`${RAW}/${slug}/${rel}`);
+  const res = await fetch(`${RAW}/${slug}/${rel}`, { signal: AbortSignal.timeout(10000) });
   if (!res.ok) throw new Error(`${rel}: HTTP ${res.status}`);
   return res.text();
 }
