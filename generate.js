@@ -968,7 +968,7 @@ async function buildSlides() {
               sl.addText(e.description, {
                 x: lineX + 0.5, y: y + 0.1, w: textW - 2.34, h: stepH - 0.28,
                 fontFace: theme.fonts.body.face, fontSize: theme.type.cardBody.size,
-                color: theme.colors.ink, valign: 'top', margin: 0, lineSpacingMultiple: 1.25
+                color: rtheme.contrastInk(theme, theme.colors.paper), valign: 'top', margin: 0, lineSpacingMultiple: 1.25
               });
             });
             if (s.notes) sl.addNotes(s.notes);
@@ -1025,6 +1025,9 @@ async function buildSlides() {
             x: textX, y: bodyY, w: textW, h: quoteH, fill: theme.colors.paper, outline: theme.colors.ink
           });
           const paperInk = rtheme.contrastInk(theme, theme.colors.paper);
+          // Bullets sit outside the tablet, directly on the slide background, so they
+          // need ink resolved against the background rather than the paper fill.
+          const bgInk = rtheme.contrastInk(theme, theme.colors.background);
           sl.addText('\u201C', {
             x: textX + 0.3, y: bodyY + 0.05, w: 1.6, h: hasBullets ? 1.2 : 1.6,
             fontFace: theme.fonts.display.face, fontSize: hasBullets ? 100 : 130, bold: true,
@@ -1049,8 +1052,8 @@ async function buildSlides() {
             const bulletItems = s.bullets.map((b, i) => ({
               text: b,
               options: {
-                fontFace: theme.fonts.body.face, fontSize: 12, color: paperInk,
-                bullet: { code: '25CF', color: rtheme.paletteColor(theme, 'sienna') },
+                fontFace: theme.fonts.body.face, fontSize: 12, color: bgInk,
+                bullet: { code: '25CF', color: bgInk },
                 breakLine: i < s.bullets.length - 1,
                 paraSpaceAfter: 6, lineSpacingMultiple: 1.25
               }
