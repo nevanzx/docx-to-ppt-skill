@@ -1,0 +1,129 @@
+{
+  "slug": "signal",
+  "name": "Signal",
+  "tagline": "Deep navy canvas with bone paper and a single muted-gold accent; institutional with quiet weight.",
+  "credit": "Distilled from zarazhangrui/beautiful-html-templates (MIT)",
+  "colors": {
+    "background": "1C2644",
+    "paper": "F0ECE3",
+    "ink": "E2DCD0",
+    "text": "E2DCD0",
+    "textLight": "8A96A8",
+    "accent": "C8A870",
+    "accentLight": "1C2644",
+    "sectionBg": "1C2644",
+    "sectionText": "E2DCD0",
+    "palette": {
+      "navy": "1C2644",
+      "navy-alt": "232F55",
+      "cream": "F0ECE3",
+      "cream-alt": "E6E0D4",
+      "text-warm": "E2DCD0",
+      "text-muted-dark": "8A96A8",
+      "text-hint-dark": "4E5A6E",
+      "text-muted-light": "5A6270",
+      "text-hint-light": "9AA0A8",
+      "gold": "C8A870",
+      "border-dark": "2E3D5C",
+      "border-light": "CAC4B4"
+    },
+    "paletteInk": {
+      "navy": "F4EFE0",
+      "navy-alt": "F4EFE0",
+      "cream": "0A0A0A",
+      "cream-alt": "0A0A0A",
+      "text-warm": "0A0A0A",
+      "text-muted-dark": "0A0A0A",
+      "text-hint-dark": "F4EFE0",
+      "text-muted-light": "F4EFE0",
+      "text-hint-light": "0A0A0A",
+      "gold": "0A0A0A",
+      "border-dark": "F4EFE0",
+      "border-light": "0A0A0A"
+    }
+  },
+  "fonts": {
+    "display": {
+      "face": "Source Serif 4"
+    },
+    "condensed": {
+      "face": "IBM Plex Mono"
+    },
+    "body": {
+      "face": "DM Sans"
+    }
+  },
+  "type": {
+    "title": {
+      "size": 46,
+      "upper": false
+    },
+    "sectionNum": {
+      "size": 120
+    },
+    "section": {
+      "size": 38,
+      "upper": false
+    },
+    "headline": {
+      "size": 28,
+      "upper": false
+    },
+    "cardHeadline": {
+      "size": 16,
+      "upper": false
+    },
+    "body": {
+      "size": 14
+    },
+    "cardBody": {
+      "size": 11.5
+    },
+    "subtitle": {
+      "size": 16
+    },
+    "source": {
+      "size": 16,
+      "upper": true,
+      "charSpacing": 1.2
+    },
+    "date": {
+      "size": 18,
+      "upper": true
+    },
+    "cta": {
+      "size": 34,
+      "upper": true
+    },
+    "eyebrow": {
+      "size": 10,
+      "upper": true,
+      "charSpacing": 1.6
+    },
+    "footer": {
+      "size": 8,
+      "upper": true,
+      "charSpacing": 1.6
+    },
+    "numeral": {
+      "size": 48
+    },
+    "bigNumeral": {
+      "size": 64
+    }
+  },
+  "chrome": {
+    "preset": "generic",
+    "accentCycle": [
+      "gold"
+    ],
+    "radius": 0.12,
+    "hairline": 1.5,
+    "margins": {
+      "x": 0.45,
+      "top": 0.35,
+      "bottom": 0.3
+    },
+    "pageNumbers": true
+  }
+}

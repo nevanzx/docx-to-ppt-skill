@@ -11,9 +11,27 @@ const specPath = args.find(a => !a.startsWith('--'));
 const configPath = args.includes('--config') ? args[args.indexOf('--config') + 1] : 'config.json';
 const outputPath = args.includes('--output') ? args[args.indexOf('--output') + 1] : null;
 const slidesFilter = args.includes('--slides') ? args[args.indexOf('--slides') + 1] : null;
+const themeIdx = args.indexOf('--theme');
+const themeArg = themeIdx >= 0 ? args[themeIdx + 1] : null;
+
+const { listThemes, getTheme } = require('./themes');
+const os = require('os');
+
+if (args.includes('--list-themes')) {
+  const all = listThemes();
+  for (const slug of Object.keys(all).sort()) {
+    console.log(`${slug.padEnd(18)} ${all[slug].name} — ${all[slug].tagline || ''}`);
+  }
+  process.exit(0);
+}
 
 if (!specPath) {
-  console.error('Usage: node generate.js <spec.json> --config <config.json> --output <output.pptx> [--slides N-M]');
+  console.error('Usage: node generate.js <spec.json> --config <config.json> --output <output.pptx> [--theme <slug>] [--slides N-M] [--list-themes]');
+  process.exit(1);
+}
+
+if (themeIdx >= 0 && (!themeArg || themeArg.startsWith('--'))) {
+  console.error('Usage: node generate.js <spec.json> --config <config.json> --output <output.pptx> [--theme <slug>] [--slides N-M] [--list-themes]');
   process.exit(1);
 }
 
@@ -63,15 +81,17 @@ if (slidesFilter) {
 // --- Validate slide spec ---
 function validateSlideSpec(slides) {
   const errors = [];
-  const knownTypes = ['title', 'section', 'content', 'takeaways'];
+  const knownTypes = ['title', 'section', 'content', 'takeaways', 'agenda', 'cta'];
   const structuredFields = ['comparison', 'prosCons', 'keyTerms', 'classification',
-    'timeline', 'quote', 'stats', 'caseStudy', 'formula', 'equation', 'checklist', 'table'];
+    'timeline', 'quote', 'stats', 'caseStudy', 'formula', 'equation', 'checklist', 'table', 'chart'];
 
   // Check for duplicate title or takeaways slides
   const typeCounts = {};
   slides.forEach(s => { typeCounts[s.type] = (typeCounts[s.type] || 0) + 1; });
   if (typeCounts['title'] > 1) errors.push('Multiple title slides found — only one allowed.');
   if (typeCounts['takeaways'] > 1) errors.push('Multiple takeaways slides found — only one allowed.');
+  if (typeCounts['agenda'] > 1) errors.push('Multiple agenda slides found — only one allowed.');
+  if (typeCounts['cta'] > 1) errors.push('Multiple cta slides found — only one allowed.');
 
   slides.forEach((s, i) => {
     const label = `Slide ${i + 1}`;
@@ -131,6 +151,11 @@ function validateSlideSpec(slides) {
         errors.push(`${label}: "keyTerms" should have 3-6 entries, got ${s.keyTerms.length}.`);
       }
 
+      // classification should be 2-5 items
+      if (s.classification && (s.classification.length < 2 || s.classification.length > 5)) {
+        errors.push(`${label}: "classification" must have 2-5 entries, got ${s.classification.length}.`);
+      }
+
       // table must have headers and rows
       if (s.table) {
         if (!s.table.headers || !Array.isArray(s.table.headers) || s.table.headers.length === 0) {
@@ -140,12 +165,72 @@ function validateSlideSpec(slides) {
           errors.push(`${label}: "table" missing "rows" array.`);
         }
       }
+
+      // chart must have a valid kind, 2-8 categories, 1-3 numeric series
+      if (s.chart) {
+        const ch = s.chart;
+        if (!['line', 'bar', 'column'].includes(ch.kind)) {
+          errors.push(`${label}: chart "kind" must be line, bar, or column.`);
+        }
+        if (!Array.isArray(ch.categories) || ch.categories.length < 2 || ch.categories.length > 8) {
+          errors.push(`${label}: chart "categories" must have 2-8 entries.`);
+        } else {
+          const seen = new Set();
+          const duplicates = new Set();
+          ch.categories.forEach(cat => {
+            const key = String(cat);
+            if (seen.has(key)) duplicates.add(key);
+            seen.add(key);
+          });
+          if (duplicates.size > 0) {
+            errors.push(`${label}: chart "categories" must be unique; duplicate(s): ${[...duplicates].join(', ')}.`);
+          }
+        }
+        if (!Array.isArray(ch.series) || ch.series.length < 1 || ch.series.length > 3) {
+          errors.push(`${label}: chart "series" must have 1-3 entries.`);
+        } else {
+          ch.series.forEach((sr, j) => {
+            if (!Array.isArray(sr.values) || sr.values.length !== (ch.categories || []).length) {
+              errors.push(`${label}: chart series ${j + 1} values must match categories length.`);
+            }
+            if (Array.isArray(sr.values) && sr.values.some(v => typeof v !== 'number' || !Number.isFinite(v))) {
+              errors.push(`${label}: chart series ${j + 1} values must be numbers.`);
+            }
+          });
+        }
+      }
     }
 
     // Takeaways slides
     if (s.type === 'takeaways') {
       if (!s.bullets || s.bullets.length === 0) {
         errors.push(`${label}: takeaways slide missing "bullets" (need 2-5 key points).`);
+      } else if (s.bullets.length < 2 || s.bullets.length > 5) {
+        console.warn(`${label}: takeaways has ${s.bullets.length} bullets (recommended 2-5); rendering anyway.`);
+      }
+    }
+
+    // Agenda slides
+    if (s.type === 'agenda') {
+      if (!s.heading) errors.push(`${label}: agenda slide missing "heading".`);
+      if (!Array.isArray(s.items) || s.items.length < 3 || s.items.length > 6) {
+        errors.push(`${label}: agenda "items" must have 3-6 entries.`);
+      } else {
+        s.items.forEach((it, j) => {
+          if (!it || !it.label) errors.push(`${label}: agenda item ${j + 1} missing "label".`);
+        });
+      }
+    }
+
+    // CTA slides
+    if (s.type === 'cta') {
+      if (!s.heading) errors.push(`${label}: cta slide missing "heading".`);
+      if (!Array.isArray(s.steps) || s.steps.length < 2 || s.steps.length > 4) {
+        errors.push(`${label}: cta "steps" must have 2-4 entries.`);
+      } else {
+        s.steps.forEach((st, j) => {
+          if (!st || !st.title) errors.push(`${label}: cta step ${j + 1} missing "title".`);
+        });
       }
     }
   });
@@ -161,13 +246,66 @@ function validateSlideSpec(slides) {
 }
 validateSlideSpec(slides);
 
+// --- Resolve theme slug ---
+// NOTE: config.theme predates the theme registry. Configs written by older
+// configurators may store palette preset names there ("light", "dark",
+// "corporate", "minimal"), which are NOT registry slugs. Those values are
+// ignored with a warning and config.colors/config.fonts apply as before.
+const theme = themeArg
+  ? getTheme(themeArg)
+  : (config.theme ? getTheme(config.theme) : undefined);
+
+if (themeArg && !theme) {
+  console.error(`Unknown theme "${themeArg}". Available: ${Object.keys(listThemes()).sort().join(', ')}`);
+  process.exit(1);
+}
+if (!themeArg && config.theme && !theme) {
+  console.warn(`Ignoring unknown config theme "${config.theme}"; using config colors/fonts.`);
+}
+if (theme) {
+  console.log(`Theme: ${theme.name} (${theme.slug})`);
+}
+
+// --- Warn about missing theme fonts (non-blocking, Windows only) ---
+if (theme && process.platform === 'win32') {
+  const fontDirs = ['C:\\Windows\\Fonts'];
+  if (process.env.LOCALAPPDATA) {
+    fontDirs.push(path.join(process.env.LOCALAPPDATA, 'Microsoft', 'Windows', 'Fonts'));
+  }
+  const installed = [];
+  for (const dir of fontDirs) {
+    try {
+      if (!fs.existsSync(dir)) continue;
+      installed.push(...fs.readdirSync(dir));
+    } catch {
+      // Unreadable font directory: skip it rather than failing generation.
+    }
+  }
+  const normalized = installed
+    .filter(n => /\.(ttf|otf|ttc)$/i.test(n))
+    .map(n => n.toLowerCase().replace(/[^a-z0-9]/g, ''));
+  const faces = [theme.fonts.display.face, theme.fonts.condensed.face, theme.fonts.body.face];
+  const seen = new Set();
+  for (const face of faces) {
+    if (!face) continue;
+    const token = face.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (!token || seen.has(token)) continue;
+    seen.add(token);
+    if (!normalized.some(n => n.startsWith(token))) {
+      console.warn(`Font "${face}" not installed. Run install-fonts.ps1 (see fonts/README.md) or the deck will substitute it.`);
+    }
+  }
+}
+
+const rtheme = theme ? require('./render/theme') : null;
+
 // --- Resolve output path ---
 const outFile = outputPath || specPath.replace(/\.json$/, '.pptx');
 
 // --- Default config ---
 function getDefaultConfig() {
   return {
-    theme: 'modern',
+    theme: '',
     colors: {
       background: 'F8FAFC', accent: '1E40AF', accentLight: 'DBEAFE',
       text: '1E293B', textLight: '64748B',
@@ -190,23 +328,33 @@ const pres = new PptxGenJS();
 const layoutMap = { '16x9': 'LAYOUT_WIDE', '4x3': 'LAYOUT_4x3' };
 pres.layout = layoutMap[config.layout] || 'LAYOUT_WIDE';
 pres.author = 'DOCX-to-PPT Skill';
-pres.title = slides.find(s => s.type === 'title')?.headline || 'Presentation';
+const deckTitle = slides.find(s => s.type === 'title')?.headline || 'Presentation';
+const totalSlides = slides.length;
+pres.title = deckTitle;
 
 // --- Slide dimensions ---
 const slideW = config.layout === '4x3' ? 10 : 13.33;
 const slideH = 7.5;
 
 // --- Colors (with defaults for new fields) ---
-const c = {
-  background: config.colors.background || 'FFFFFF',
-  accent: config.colors.accent || '2563EB',
-  accentLight: config.colors.accentLight || 'DBEAFE',
-  text: config.colors.text || '1F2937',
-  textLight: config.colors.textLight || '64748B',
-  sectionBg: config.colors.sectionBg || '2563EB',
-  sectionText: config.colors.sectionText || 'FFFFFF',
-};
-const f = config.fonts;
+const c = theme
+  ? { ...theme.colors, background: theme.colors.background, accentLight: theme.colors.accentLight }
+  : {
+      background: config.colors.background || 'FFFFFF',
+      accent: config.colors.accent || '2563EB',
+      accentLight: config.colors.accentLight || 'DBEAFE',
+      text: config.colors.text || '1F2937',
+      textLight: config.colors.textLight || '64748B',
+      sectionBg: config.colors.sectionBg || '2563EB',
+      sectionText: config.colors.sectionText || 'FFFFFF'
+    };
+const f = theme
+  ? {
+      title: { face: theme.fonts.display.face, size: (theme.type.title || {}).size || 46 },
+      headline: { face: theme.fonts.display.face, size: (theme.type.headline || {}).size || 28 },
+      body: { face: theme.fonts.body.face, size: (theme.type.body || {}).size || 14 }
+    }
+  : config.fonts;
 
 // --- Define Slide Masters ---
 
@@ -228,7 +376,7 @@ pres.defineSlideMaster({
 pres.defineSlideMaster({
   title: 'SECTION',
   background: { color: c.sectionBg },
-  objects: [
+  objects: theme ? [] : [
     // Decorative diagonal-like bar (using rects)
     { rect: { x: 0, y: 0, w: slideW * 0.3, h: '100%', fill: { color: c.accent, transparency: 85 } } },
     // Bottom accent
@@ -269,7 +417,6 @@ function parseRichText(text) {
 }
 
 // --- Image fetching (Pexels) with local cache ---
-const os = require('os');
 const imageCacheDir = path.join(os.tmpdir(), 'docx-to-ppt-pexels-cache');
 if (!fs.existsSync(imageCacheDir)) fs.mkdirSync(imageCacheDir, { recursive: true });
 
@@ -433,42 +580,90 @@ async function buildSlides() {
       // TITLE SLIDE
       // ===================================================================
       case 'title': {
-        const sl = pres.addSlide({ masterName: 'TITLE' });
+        if (!theme) {
+          const sl = pres.addSlide({ masterName: 'TITLE' });
 
-        // Accent bar under the title area
-        sl.addShape(pres.ShapeType.rect, {
-          x: 1.5, y: 3.0, w: slideW - 3, h: 0.04,
-          fill: { color: c.accentLight }
-        });
-
-        // Main title
-        sl.addText(s.headline, {
-          x: 1, y: 1.2, w: slideW - 2, h: 1.6,
-          fontSize: f.title.size, fontFace: f.title.face,
-          color: c.accent, bold: true, align: 'center',
-          valign: 'bottom'
-        });
-
-        // Subtitle
-        if (s.subtitle) {
-          sl.addText(s.subtitle, {
-            x: 1.5, y: 3.3, w: slideW - 3, h: 0.8,
-            fontSize: 18, fontFace: f.body.face,
-            color: c.textLight, align: 'center', valign: 'top'
+          // Accent bar under the title area
+          sl.addShape(pres.ShapeType.rect, {
+            x: 1.5, y: 3.0, w: slideW - 3, h: 0.04,
+            fill: { color: c.accentLight }
           });
-        }
 
-        // Source & date footer
-        const metaLine = [s.source, s.date].filter(Boolean).join(' — ');
-        if (metaLine) {
-          sl.addText(metaLine, {
-            x: 1.5, y: 4.5, w: slideW - 3, h: 0.4,
-            fontSize: 11, fontFace: f.body.face,
-            color: c.textLight, align: 'center', italic: true
+          // Main title
+          sl.addText(s.headline, {
+            x: 1, y: 1.2, w: slideW - 2, h: 1.6,
+            fontSize: f.title.size, fontFace: f.title.face,
+            color: c.accent, bold: true, align: 'center',
+            valign: 'bottom'
           });
-        }
 
-        sl.addNotes(`Title slide: ${s.headline}`);
+          // Subtitle
+          if (s.subtitle) {
+            sl.addText(s.subtitle, {
+              x: 1.5, y: 3.3, w: slideW - 3, h: 0.8,
+              fontSize: 18, fontFace: f.body.face,
+              color: c.textLight, align: 'center', valign: 'top'
+            });
+          }
+
+          // Source & date footer
+          const metaLine = [s.source, s.date].filter(Boolean).join(' — ');
+          if (metaLine) {
+            sl.addText(metaLine, {
+              x: 1.5, y: 4.5, w: slideW - 3, h: 0.4,
+              fontSize: 11, fontFace: f.body.face,
+              color: c.textLight, align: 'center', italic: true
+            });
+          }
+
+          sl.addNotes(`Title slide: ${s.headline}`);
+        } else {
+          const sl = pres.addSlide({ masterName: 'TITLE' });
+          const { x, top, bottom } = theme.chrome.margins;
+          const titleType = { size: 54, upper: true, charSpacing: -1, ...(theme.type.title || {}) };
+          const subtitleType = { size: 16, ...(theme.type.subtitle || {}) };
+          const sourceType = { size: 16, upper: true, charSpacing: 1.2, ...(theme.type.source || {}) };
+          const dateType = { size: 18, upper: true, ...(theme.type.date || {}) };
+          sl.background = { color: theme.colors.background };
+          const stencilTitle = theme.chrome.preset === 'stencil-tablet';
+          if (stencilTitle) {
+            sl.addShape(pres.ShapeType.roundRect, {
+              x, y: top + 0.05, w: 0.56, h: 0.56,
+              fill: { color: rtheme.paletteColor(theme, 'orange') }, rectRadius: 0.11
+            });
+          }
+          const titleY = stencilTitle ? 1.55 : top + 0.6;
+          const titleH = stencilTitle ? 2.6 : 2.2;
+          sl.addText(rtheme.upper(s.headline, titleType.upper), {
+            x, y: titleY, w: slideW - 2 * x, h: titleH,
+            fontFace: theme.fonts.display.face, fontSize: titleType.size,
+            bold: true, color: theme.colors.ink, valign: stencilTitle ? 'bottom' : 'top',
+            align: 'left', lineSpacingMultiple: 0.92, charSpacing: titleType.charSpacing,
+            margin: 0, fit: 'shrink'
+          });
+          if (s.subtitle) {
+            sl.addText(s.subtitle, {
+              x, y: stencilTitle ? 4.35 : titleY + titleH + 0.15, w: slideW * 0.6, h: 0.9,
+              fontFace: theme.fonts.body.face, fontSize: subtitleType.size, color: theme.colors.ink,
+              valign: 'top', margin: 0, lineSpacingMultiple: 1.3
+            });
+          }
+          if (s.source) {
+            sl.addText(rtheme.upper(s.source, sourceType.upper), {
+              x, y: slideH - bottom - 0.45, w: 5.0, h: 0.3,
+              fontFace: theme.fonts.condensed.face, fontSize: sourceType.size, bold: true,
+              color: theme.colors.ink, charSpacing: sourceType.charSpacing, valign: 'middle', margin: 0
+            });
+          }
+          if (s.date) {
+            sl.addText(rtheme.upper(s.date, dateType.upper), {
+              x: slideW - x - 4.0, y: slideH - bottom - 0.5, w: 4.0, h: 0.4,
+              fontFace: theme.fonts.display.face, fontSize: dateType.size, bold: true,
+              color: theme.colors.ink, align: 'right', valign: 'middle', margin: 0
+            });
+          }
+          sl.addNotes(`Title slide: ${s.headline}`);
+        }
         break;
       }
 
@@ -476,23 +671,45 @@ async function buildSlides() {
       // SECTION SLIDE
       // ===================================================================
       case 'section': {
-        const sl = pres.addSlide({ masterName: 'SECTION' });
+        if (!theme) {
+          const sl = pres.addSlide({ masterName: 'SECTION' });
 
-        // Large semi-transparent number
-        sl.addText(String(s.number || slideNum).padStart(2, '0'), {
-          x: 0.8, y: 0.3, w: 3, h: slideH - 0.6,
-          fontSize: 160, fontFace: f.title.face,
-          color: c.sectionText, bold: true, align: 'left', valign: 'middle',
-          transparency: 30
-        });
+          // Large semi-transparent number
+          sl.addText(String(s.number || slideNum).padStart(2, '0'), {
+            x: 0.8, y: 0.3, w: 3, h: slideH - 0.6,
+            fontSize: 160, fontFace: f.title.face,
+            color: c.sectionText, bold: true, align: 'left', valign: 'middle',
+            transparency: 30
+          });
 
-        // Section heading
-        sl.addText(s.heading, {
-          x: 3.0, y: 0.5, w: slideW - 4, h: slideH - 1,
-          fontSize: f.headline.size + 4, fontFace: f.headline.face,
-          color: c.sectionText, bold: true, align: 'left', valign: 'middle'
-        });
-
+          // Section heading
+          sl.addText(s.heading, {
+            x: 3.0, y: 0.5, w: slideW - 4, h: slideH - 1,
+            fontSize: f.headline.size + 4, fontFace: f.headline.face,
+            color: c.sectionText, bold: true, align: 'left', valign: 'middle'
+          });
+        } else {
+          const sl = pres.addSlide({ masterName: 'SECTION' });
+          const { x, top, bottom } = theme.chrome.margins;
+          sl.background = { color: theme.colors.sectionBg };
+          sl.addText(String(s.number || slideNum).padStart(2, '0'), {
+            x, y: 0.9, w: 4.2, h: 4.2,
+            fontFace: theme.fonts.display.face, fontSize: theme.type.sectionNum.size,
+            bold: true, color: theme.colors.ink, transparency: 12,
+            align: 'left', valign: 'middle', margin: 0
+          });
+          rtheme.drawChrome(sl, pres, theme, {
+            slideW, slideH, slideNum, total: totalSlides,
+            eyebrow: `Section ${String(s.number || slideNum).padStart(2, '0')}`,
+            meta: '', deckTitle
+          });
+          sl.addText(rtheme.upper(s.heading, theme.type.section.upper), {
+            x: 4.6, y: 2.1, w: slideW - 4.6 - x, h: 2.4,
+            fontFace: theme.fonts.display.face, fontSize: theme.type.section.size,
+            bold: true, color: theme.colors.ink, valign: 'middle',
+            lineSpacingMultiple: 0.95, margin: 0, fit: 'shrink'
+          });
+        }
         break;
       }
 
@@ -502,18 +719,18 @@ async function buildSlides() {
       case 'content': {
         // Pre-fetch image before slide creation
         let imgUrl = null;
-        if (config.images.enabled && s.imageKeyword) {
+        if (!theme && config.images.enabled && s.imageKeyword) {
           imgUrl = await fetchPexelsImage(s.imageKeyword, config.images.pexelsKey);
         }
 
         // Layout constants
-        const textX = 0.6;
-        const textW = slideW - 1.2;
+        const textX = theme ? theme.chrome.margins.x : 0.6;
+        const textW = theme ? slideW - 2 * textX : slideW - 1.2;
         const headlineY = 0.45;
         const headlineH = 0.7;
         const underlineY = headlineY + headlineH + 0.06;
-        const bodyY = underlineY + 0.18;
-        const bodyH = slideH - bodyY - 0.3;
+        const bodyY = theme ? 2.02 : underlineY + 0.18;
+        const bodyH = theme ? slideH - bodyY - 0.62 : slideH - bodyY - 0.3;
         const sf = f.body.size;
         const sm = sf - 2;
 
@@ -528,28 +745,80 @@ async function buildSlides() {
 
         // --- Chrome renderer (shared across all content sub-types) ---
         const renderContentChrome = (sl) => {
-          if (imgUrl) {
-            try {
-              sl.addImage({ path: imgUrl, x: 0, y: 0, w: slideW, h: slideH, sizing: { type: 'cover', w: slideW, h: slideH } });
-            } catch (e) {
-              console.warn(`  Image failed for "${s.imageKeyword}": ${e.message}`);
+          if (!theme) {
+            if (imgUrl) {
+              try {
+                sl.addImage({ path: imgUrl, x: 0, y: 0, w: slideW, h: slideH, sizing: { type: 'cover', w: slideW, h: slideH } });
+              } catch (e) {
+                console.warn(`  Image failed for "${s.imageKeyword}": ${e.message}`);
+              }
             }
+            sl.addShape(pres.ShapeType.rect, { x: 0, y: 0, w: slideW, h: slideH, fill: { color: 'FFFFFF', transparency: 40 } });
+            sl.addShape(pres.ShapeType.rect, { x: 0, y: 0, w: slideW, h: 0.05, fill: { color: c.accent } });
+            sl.addShape(pres.ShapeType.rect, { x: 0, y: slideH - 0.02, w: slideW, h: 0.02, fill: { color: c.accentLight } });
+            if (s.topicHeading) {
+              sl.addText(s.topicHeading, { x: 0.6, y: 0.12, w: slideW - 5, h: 0.25, fontSize: 10, fontFace: f.body.face, color: c.textLight });
+            }
+            sl.addText(String(slideNum), { x: slideW - 1.2, y: 0.12, w: 0.7, h: 0.25, fontSize: 10, fontFace: f.body.face, color: c.textLight, align: 'right' });
+            sl.addText(s.headline, { x: textX, y: headlineY, w: textW, h: headlineH, fontSize: f.headline.size, fontFace: f.headline.face, color: c.text, bold: true, valign: 'bottom' });
+            sl.addShape(pres.ShapeType.rect, { x: textX, y: underlineY, w: textW, h: 0.025, fill: { color: c.accent } });
+            return;
           }
-          sl.addShape(pres.ShapeType.rect, { x: 0, y: 0, w: slideW, h: slideH, fill: { color: 'FFFFFF', transparency: 40 } });
-          sl.addShape(pres.ShapeType.rect, { x: 0, y: 0, w: slideW, h: 0.05, fill: { color: c.accent } });
-          sl.addShape(pres.ShapeType.rect, { x: 0, y: slideH - 0.02, w: slideW, h: 0.02, fill: { color: c.accentLight } });
-          if (s.topicHeading) {
-            sl.addText(s.topicHeading, { x: 0.6, y: 0.12, w: slideW - 5, h: 0.25, fontSize: 10, fontFace: f.body.face, color: c.textLight });
-          }
-          sl.addText(String(slideNum), { x: slideW - 1.2, y: 0.12, w: 0.7, h: 0.25, fontSize: 10, fontFace: f.body.face, color: c.textLight, align: 'right' });
-          sl.addText(s.headline, { x: textX, y: headlineY, w: textW, h: headlineH, fontSize: f.headline.size, fontFace: f.headline.face, color: c.text, bold: true, valign: 'bottom' });
-          sl.addShape(pres.ShapeType.rect, { x: textX, y: underlineY, w: textW, h: 0.025, fill: { color: c.accent } });
+          sl.background = { color: theme.colors.background };
+          const m = theme.chrome.margins;
+          rtheme.drawChrome(sl, pres, theme, {
+            slideW, slideH, slideNum, total: totalSlides,
+            eyebrow: s.topicHeading || '', meta: '', deckTitle
+          });
+          sl.addText(rtheme.upper(s.headline, theme.type.headline.upper), {
+            x: m.x, y: 0.78, w: slideW - 2 * m.x, h: 1.0,
+            fontFace: theme.fonts.display.face, fontSize: theme.type.headline.size,
+            bold: true, color: theme.colors.ink, valign: 'bottom',
+            lineSpacingMultiple: 0.95, margin: 0, fit: 'shrink'
+          });
+          sl.addShape(pres.ShapeType.rect, {
+            x: m.x, y: 1.84, w: slideW - 2 * m.x, h: theme.chrome.hairline / 72,
+            fill: { color: theme.colors.ink }
+          });
         };
 
         // ================================================================
         // TWO-COLUMN: comparison
         // ================================================================
         if (s.comparison) {
+          if (theme) {
+            const sl = pres.addSlide({ masterName: 'CONTENT' });
+            renderContentChrome(sl);
+            const gap = 0.3;
+            const colW = (textW - gap) / 2;
+            const sides = [
+              { side: s.comparison.left, fillKey: null, index: 0 },
+              { side: s.comparison.right, fillKey: null, index: 1 }
+            ];
+            sides.forEach(({ side, index }, i) => {
+              const x = textX + i * (colW + gap);
+              const a = rtheme.accentAt(theme, index);
+              rtheme.drawTablet(sl, pres, theme, { x, y: bodyY, w: colW, h: bodyH, fill: a.fill });
+              sl.addText(rtheme.upper(side.heading, theme.type.cardHeadline.upper), {
+                x: x + 0.22, y: bodyY + 0.2, w: colW - 0.44, h: 0.6,
+                fontFace: rtheme.faceFor(theme, 'cardHeadline', theme.type.cardHeadline.size),
+                fontSize: theme.type.cardHeadline.size, bold: true, color: a.ink,
+                valign: 'top', margin: 0
+              });
+              const pts = side.points.map((p, j) => ({
+                text: p,
+                options: {
+                  fontFace: theme.fonts.body.face, fontSize: theme.type.cardBody.size,
+                  color: a.ink, bullet: { code: '25CF', color: a.ink },
+                  breakLine: j < side.points.length - 1, paraSpaceAfter: 6,
+                  lineSpacingMultiple: 1.25
+                }
+              }));
+              sl.addText(pts, { x: x + 0.24, y: bodyY + 0.85, w: colW - 0.48, h: bodyH - 1.05, valign: 'top' });
+            });
+            if (s.notes) sl.addNotes(s.notes);
+            break;
+          }
           const sl = pres.addSlide({ masterName: 'CONTENT' });
           renderContentChrome(sl);
 
@@ -593,6 +862,41 @@ async function buildSlides() {
         // TWO-COLUMN: prosCons
         // ================================================================
         else if (s.prosCons) {
+          if (theme) {
+            const sl = pres.addSlide({ masterName: 'CONTENT' });
+            renderContentChrome(sl);
+            const gap = 0.3;
+            const colW = (textW - gap) / 2;
+            const sides = [
+              { heading: 'Pros / Advantages', points: s.prosCons.pros, fillKey: 'teal', index: 0 },
+              { heading: 'Cons / Disadvantages', points: s.prosCons.cons, fillKey: 'magenta', index: 1 }
+            ];
+            sides.forEach(({ heading, points, fillKey, index }, i) => {
+              const x = textX + i * (colW + gap);
+              const a = rtheme.accentAt(theme, index);
+              const fill = rtheme.paletteColor(theme, fillKey, index);
+              const ink = (theme.colors.paletteInk && theme.colors.paletteInk[fillKey]) || a.ink;
+              rtheme.drawTablet(sl, pres, theme, { x, y: bodyY, w: colW, h: bodyH, fill });
+              sl.addText(rtheme.upper(heading, theme.type.cardHeadline.upper), {
+                x: x + 0.22, y: bodyY + 0.2, w: colW - 0.44, h: 0.6,
+                fontFace: rtheme.faceFor(theme, 'cardHeadline', theme.type.cardHeadline.size),
+                fontSize: theme.type.cardHeadline.size, bold: true, color: ink,
+                valign: 'top', margin: 0
+              });
+              const pts = points.map((p, j) => ({
+                text: p,
+                options: {
+                  fontFace: theme.fonts.body.face, fontSize: theme.type.cardBody.size,
+                  color: ink, bullet: { code: '25CF', color: ink },
+                  breakLine: j < points.length - 1, paraSpaceAfter: 6,
+                  lineSpacingMultiple: 1.25
+                }
+              }));
+              sl.addText(pts, { x: x + 0.24, y: bodyY + 0.85, w: colW - 0.48, h: bodyH - 1.05, valign: 'top' });
+            });
+            if (s.notes) sl.addNotes(s.notes);
+            break;
+          }
           const sl = pres.addSlide({ masterName: 'CONTENT' });
           renderContentChrome(sl);
 
@@ -637,6 +941,39 @@ async function buildSlides() {
         // VERTICAL TIMELINE
         // ================================================================
         else if (s.timeline && s.timeline.length > 0) {
+          if (theme) {
+            const sl = pres.addSlide({ masterName: 'CONTENT' });
+            renderContentChrome(sl);
+            const entries = s.timeline;
+            const stepH = Math.min(1.05, (bodyH - 0.2) / entries.length);
+            const lineX = textX + 1.55;
+            sl.addShape(pres.ShapeType.rect, {
+              x: lineX, y: bodyY + 0.1, w: 0.02,
+              h: stepH * (entries.length - 1) + 0.25,
+              fill: { color: theme.colors.ink }
+            });
+            entries.forEach((e, i) => {
+              const y = bodyY + i * stepH;
+              const a = rtheme.accentAt(theme, i);
+              sl.addShape(pres.ShapeType.ellipse, { x: lineX - 0.07, y: y + 0.16, w: 0.16, h: 0.16, fill: { color: a.fill } });
+              sl.addText(rtheme.upper(e.date, true), {
+                x: textX, y: y + 0.1, w: 1.35, h: 0.3,
+                fontFace: theme.fonts.display.face,
+                fontSize: Math.max(10, Math.min(28, theme.type.date.size)),
+                bold: true, color: theme.colors.ink, align: 'right', valign: 'middle', margin: 0
+              });
+              rtheme.drawTablet(sl, pres, theme, {
+                x: lineX + 0.28, y, w: textW - 1.9, h: stepH - 0.08, fill: theme.colors.paper
+              });
+              sl.addText(e.description, {
+                x: lineX + 0.5, y: y + 0.1, w: textW - 2.34, h: stepH - 0.28,
+                fontFace: theme.fonts.body.face, fontSize: theme.type.cardBody.size,
+                color: rtheme.contrastInk(theme, theme.colors.paper), valign: 'top', margin: 0, lineSpacingMultiple: 1.25
+              });
+            });
+            if (s.notes) sl.addNotes(s.notes);
+            break;
+          }
           const sl = pres.addSlide({ masterName: 'CONTENT' });
           renderContentChrome(sl);
 
@@ -670,6 +1007,64 @@ async function buildSlides() {
           });
 
           if (s.notes) sl.addNotes(s.notes);
+        }
+
+        // ================================================================
+        // QUOTE (themed tablet)
+        // ================================================================
+        else if (theme && s.quote && !s.definition && !s.explanation
+          && !(s.examples && s.examples.length)
+          && !(s.stats && s.stats.length) && !s.formula
+          && !(s.checklist && s.checklist.length) && !(s.steps && s.steps.length)
+          && !(s.keyTerms && s.keyTerms.length) && !(s.classification && s.classification.length)) {
+          const sl = pres.addSlide({ masterName: 'CONTENT' });
+          renderContentChrome(sl);
+          const hasBullets = s.bullets && s.bullets.length > 0;
+          const quoteH = hasBullets ? Math.min(bodyH * 0.66, 3.2) : bodyH;
+          rtheme.drawTablet(sl, pres, theme, {
+            x: textX, y: bodyY, w: textW, h: quoteH, fill: theme.colors.paper, outline: theme.colors.ink
+          });
+          const paperInk = rtheme.contrastInk(theme, theme.colors.paper);
+          // Bullets sit outside the tablet, directly on the slide background, so they
+          // need ink resolved against the background rather than the paper fill.
+          const bgInk = rtheme.contrastInk(theme, theme.colors.background);
+          sl.addText('\u201C', {
+            x: textX + 0.3, y: bodyY + 0.05, w: 1.6, h: hasBullets ? 1.2 : 1.6,
+            fontFace: theme.fonts.display.face, fontSize: hasBullets ? 100 : 130, bold: true,
+            color: rtheme.paletteColor(theme, 'magenta'), transparency: 25, margin: 0
+          });
+          sl.addText(s.quote.text, {
+            x: textX + 0.9, y: bodyY + 0.55, w: textW - 1.8,
+            h: hasBullets ? quoteH - 1.5 : bodyH - 1.9,
+            fontFace: theme.fonts.display.face, fontSize: 26, color: paperInk,
+            valign: 'top', lineSpacingMultiple: 1.08, margin: 0, fit: 'shrink'
+          });
+          if (s.quote.attribution) {
+            sl.addText(rtheme.upper(s.quote.attribution, true), {
+              x: textX + 0.9,
+              y: hasBullets ? bodyY + quoteH - 0.65 : bodyY + bodyH - 0.75,
+              w: textW - 1.8, h: 0.35,
+              fontFace: theme.fonts.condensed.face, fontSize: 12, bold: true,
+              color: paperInk, charSpacing: 1.6, valign: 'middle', margin: 0
+            });
+          }
+          if (hasBullets) {
+            const bulletItems = s.bullets.map((b, i) => ({
+              text: b,
+              options: {
+                fontFace: theme.fonts.body.face, fontSize: 12, color: bgInk,
+                bullet: { code: '25CF', color: bgInk },
+                breakLine: i < s.bullets.length - 1,
+                paraSpaceAfter: 6, lineSpacingMultiple: 1.25
+              }
+            }));
+            sl.addText(bulletItems, {
+              x: textX, y: bodyY + quoteH + 0.16, w: textW,
+              h: bodyH - quoteH - 0.16, valign: 'top', margin: 0
+            });
+          }
+          if (s.notes) sl.addNotes(s.notes);
+          break;
         }
 
         // ================================================================
@@ -727,6 +1122,92 @@ async function buildSlides() {
             const sl2 = pres.addSlide({ masterName: 'CONTENT' });
             renderContentChrome(sl2);
             sl2.addText(second, { x: textX, y: bodyY, w: textW, h: bodyH, valign: 'top' });
+          }
+          if (s.notes) sl.addNotes(s.notes);
+        }
+
+        // ================================================================
+        // CHART (native chart with stat-card fallback)
+        // ================================================================
+        else if (s.chart) {
+          const sl = pres.addSlide({ masterName: 'CONTENT' });
+          renderContentChrome(sl);
+          const ch = s.chart;
+          const chartType = ch.kind === 'line' ? pres.ChartType.line : pres.ChartType.bar;
+          const data = ch.series.map(sr => ({ name: sr.name, labels: ch.categories, values: sr.values }));
+          const opts = {
+            x: textX + (theme ? 2.9 : 0), y: bodyY,
+            w: textW - (theme ? 2.9 : 0), h: bodyH,
+            chartColors: ch.series.map((_, i) => theme ? rtheme.accentAt(theme, i).fill : c.accent),
+            showLegend: false,
+            showValue: false,
+            showTitle: false
+          };
+          if (ch.kind !== 'line') opts.barDir = ch.kind === 'bar' ? 'bar' : 'col';
+          if (theme) {
+            Object.assign(opts, {
+              catAxisLabelFontFace: theme.fonts.condensed.face,
+              catAxisLabelFontSize: 10,
+              valAxisLabelFontFace: theme.fonts.condensed.face,
+              valAxisLabelFontSize: 10,
+              catAxisLineColor: theme.colors.ink,
+              valAxisLineColor: theme.colors.ink,
+              valGridLine: { color: theme.colors.ink, size: 1, style: 'dash' }
+            });
+          } else {
+            Object.assign(opts, {
+              catAxisLabelFontFace: f.body.face,
+              catAxisLabelFontSize: 10,
+              valAxisLabelFontFace: f.body.face,
+              valAxisLabelFontSize: 10,
+              catAxisLineColor: c.text,
+              valAxisLineColor: c.text,
+              valGridLine: { color: c.textLight, size: 1, style: 'dash' }
+            });
+          }
+          let chartOk = true;
+          try {
+            sl.addChart(chartType, data, opts);
+          } catch (e) {
+            chartOk = false;
+            console.warn(`  Chart failed (${e.message}); falling back to ${theme ? 'stat cards' : 'a value list'}.`);
+            const last = ch.series[0].values;
+            const n = ch.categories.length;
+            if (theme) {
+              const cardW = (textW - 0.2 * (n - 1)) / n;
+              ch.categories.forEach((cat, i) => {
+                rtheme.drawCard(sl, pres, theme, {
+                  x: textX + i * (cardW + 0.2), y: bodyY, w: cardW, h: 2.2,
+                  index: i, numeral: String(last[i]), headline: cat, body: ch.series[0].name
+                });
+              });
+            } else {
+              const list = ch.categories.map((cat, i) => ({
+                text: `${cat}: ${last[i]}${ch.yLabel || ''}`,
+                options: { fontSize: sm, fontFace: f.body.face, color: c.text, breakLine: i < n - 1, paraSpaceAfter: 6 }
+              }));
+              sl.addText(list, { x: textX, y: bodyY, w: textW, h: bodyH, valign: 'top' });
+            }
+          }
+          if (theme && chartOk) {
+            let legendY = bodyY + 0.2;
+            ch.series.forEach((sr, i) => {
+              const a = rtheme.accentAt(theme, i);
+              sl.addShape(pres.ShapeType.rect, { x: textX, y: legendY + 0.06, w: 0.32, h: 0.06, fill: { color: a.fill } });
+              sl.addText(rtheme.upper(sr.name, true), {
+                x: textX + 0.42, y: legendY, w: 2.2, h: 0.25,
+                fontFace: theme.fonts.condensed.face, fontSize: 10, bold: true,
+                color: theme.colors.ink, charSpacing: 1.4, margin: 0
+              });
+              legendY += 0.32;
+            });
+          }
+          if (chartOk && ch.yLabel) {
+            sl.addText(ch.yLabel, {
+              x: textX, y: bodyY + bodyH - 0.35, w: 0.8, h: 0.25,
+              fontFace: theme ? theme.fonts.condensed.face : f.body.face, fontSize: 9,
+              color: theme ? theme.colors.textLight : c.textLight, margin: 0
+            });
           }
           if (s.notes) sl.addNotes(s.notes);
         }
@@ -805,6 +1286,14 @@ async function buildSlides() {
               colWeights.map(w => (w / weightSum) * tableW);
           }
           const headerFontSize = tableFontSize + 1;
+          const hair = theme ? theme.chrome.hairline : 0.5;
+          const borderColor = theme ? theme.colors.ink : (c.accentLight || 'E2E8F0');
+          const headerFill = theme ? theme.colors.paper : c.accent;
+          const headerInk = theme ? theme.colors.ink : 'FFFFFF';
+          const headerFace = theme
+            ? rtheme.faceFor(theme, 'cardHeadline', headerFontSize)
+            : f.body.face;
+          const bodyFace = theme ? theme.fonts.body.face : f.body.face;
 
           // --- Row heights: fill the body, keep cells readable ---
           const headerH = Math.max(0.34, headerFontSize * 1.7 / POINTS_PER_INCH);
@@ -818,23 +1307,23 @@ async function buildSlides() {
           const headerRow = tbl.headers.map(h => ({
             text: h,
             options: {
-              fontSize: headerFontSize, fontFace: f.body.face, color: 'FFFFFF', bold: true,
-              fill: { color: c.accent }, align: 'center', valign: 'middle',
-              borderType: 'solid', borderColor: c.accentLight, borderPt: 0.5
+              fontSize: headerFontSize, fontFace: headerFace, color: headerInk, bold: true,
+              fill: { color: headerFill }, align: 'center', valign: 'middle',
+              borderType: 'solid', borderColor: borderColor, borderPt: hair
             }
           }));
           tableRows.push(headerRow);
 
           // Data rows — all left-aligned, alternating shading
           tbl.rows.forEach((row, ri) => {
-            const bgColor = ri % 2 === 0 ? 'FFFFFF' : (c.accentLight || 'F1F5F9');
+            const bgColor = theme ? theme.colors.paper : (ri % 2 === 0 ? 'FFFFFF' : (c.accentLight || 'F1F5F9'));
             const dataRow = row.map((cell, ci) => ({
               text: String(cell),
               options: {
-                fontSize: tableFontSize, fontFace: f.body.face, color: c.text,
+                fontSize: tableFontSize, fontFace: bodyFace, color: c.text,
                 fill: { color: bgColor }, align: 'left',
-                valign: 'middle', borderType: 'solid', borderColor: c.accentLight || 'E2E8F0',
-                borderPt: 0.5,
+                valign: 'middle', borderType: 'solid', borderColor: borderColor,
+                borderPt: hair,
                 bold: ci === 0 && nCols > 1
               }
             }));
@@ -845,7 +1334,7 @@ async function buildSlides() {
             x: tableX, y: tableY, w: tableW,
             colW: normalizedWidths,
             rowH: [headerH, ...Array(tbl.rows.length).fill(rowH)],
-            border: { type: 'solid', pt: 0.5, color: c.accentLight || 'E2E8F0' },
+            border: { type: 'solid', pt: hair, color: borderColor },
             autoPage: false
           });
 
@@ -918,11 +1407,13 @@ async function buildSlides() {
             if (eq.expression && !isContinuation) {
               sl.addShape(pres.ShapeType.rect, {
                 x: textX, y: currentY, w: textW, h: 0.55,
-                fill: { color: c.accentLight }, rectRadius: 0.05
+                fill: { color: theme ? theme.colors.paper : c.accentLight },
+                line: theme ? { color: theme.colors.ink, width: theme.chrome.hairline } : undefined,
+                rectRadius: 0.05
               });
               sl.addText(eq.expression, {
                 x: textX + 0.2, y: currentY, w: textW - 0.4, h: 0.55,
-                fontSize: 20, fontFace: 'Consolas', color: c.accent, bold: true,
+                fontSize: 20, fontFace: 'Consolas', color: theme ? theme.colors.ink : c.accent, bold: true,
                 align: 'center', valign: 'middle'
               });
               currentY += 0.7;
@@ -1030,11 +1521,11 @@ async function buildSlides() {
               const answerH = Math.max(0.5, answerLines * answerFontSize * 1.3 / POINTS_PER_INCH + 0.12);
               sl.addShape(pres.ShapeType.rect, {
                 x: textX + 0.5, y: currentY, w: textW - 1.0, h: answerH,
-                fill: { color: c.accent }, rectRadius: 0.06
+                fill: { color: theme ? theme.colors.ink : c.accent }, rectRadius: 0.06
               });
               sl.addText(eq.answer, {
                 x: textX + 0.7, y: currentY, w: answerW, h: answerH,
-                fontSize: answerFontSize, fontFace: f.body.face, color: 'FFFFFF', bold: true,
+                fontSize: answerFontSize, fontFace: f.body.face, color: theme ? theme.colors.paper : 'FFFFFF', bold: true,
                 align: 'center', valign: 'middle', wrap: true
               });
               currentY += answerH + 0.04;
@@ -1061,6 +1552,75 @@ async function buildSlides() {
         //   stats, formula — any combination)
         // ================================================================
         else {
+          const groups = [
+            s.definition || s.explanation ? 'text' : null,
+            s.examples && s.examples.length ? 'examples' : null,
+            s.bullets && s.bullets.length ? 'bullets' : null,
+            s.stats && s.stats.length ? 'stats' : null,
+            s.formula ? 'formula' : null,
+            s.quote ? 'quote' : null,
+            s.checklist && s.checklist.length ? 'checklist' : null,
+            s.steps && s.steps.length ? 'steps' : null,
+            s.keyTerms && s.keyTerms.length ? 'keyTerms' : null,
+            s.classification && s.classification.length ? 'classification' : null
+          ].filter(Boolean);
+
+          if (theme && groups.length === 1 && ['steps', 'keyTerms', 'classification'].includes(groups[0])) {
+            const items = s.steps
+              ? s.steps.map((t, i) => ({ numeral: String(i + 1).padStart(2, '0'), headline: '', body: t }))
+              : s.keyTerms
+                ? s.keyTerms.map((k, i) => ({ numeral: String(i + 1).padStart(2, '0'), headline: k.term, body: k.definition }))
+                : s.classification.map((c, i) => ({ numeral: String(i + 1).padStart(2, '0'), headline: c.category, body: c.description }));
+
+            const group = groups[0];
+            const maxCards = group === 'steps' ? 6 : 12;
+            if (items.length > maxCards) {
+              console.warn(`  Themed card layout skipped for "${s.headline}": ${items.length} cards exceed the ${maxCards}-card limit; using standard layout.`);
+            } else {
+              const sl = pres.addSlide({ masterName: 'CONTENT' });
+              renderContentChrome(sl);
+              const n = items.length;
+              const gap = 0.22;
+              if (n <= 4) {
+                const cardW = (textW - gap * (n - 1)) / n;
+                items.forEach((it, i) => {
+                  rtheme.drawCard(sl, pres, theme, {
+                    x: textX + i * (cardW + gap), y: bodyY, w: cardW, h: bodyH,
+                    index: i, numeral: it.numeral, headline: it.headline, body: it.body
+                  });
+                });
+              } else if (group === 'steps') {
+                const cardH = Math.max(0.55, (bodyH - gap * (n - 1)) / n);
+                items.forEach((it, i) => {
+                  const y = bodyY + i * (cardH + gap);
+                  rtheme.drawCard(sl, pres, theme, {
+                    x: textX, y, w: textW, h: cardH, index: i,
+                    numeral: it.numeral, headline: it.headline, body: it.body, compact: true
+                  });
+                });
+              } else {
+                const cols = 2;
+                const rows = Math.ceil(n / cols);
+                const cardW = (textW - gap) / cols;
+                const cardH = (bodyH - gap * (rows - 1)) / rows;
+                items.forEach((it, i) => {
+                  const col = i % cols;
+                  const row = Math.floor(i / cols);
+                  rtheme.drawCard(sl, pres, theme, {
+                    x: textX + col * (cardW + gap), y: bodyY + row * (cardH + gap),
+                    w: cardW, h: cardH, index: i,
+                    headline: it.headline, body: it.body
+                  });
+                });
+              }
+              if (s.notes) sl.addNotes(s.notes);
+              break;
+            }
+          }
+
+          if (theme && groups.length > 1 && groups.some(g => ['steps', 'keyTerms', 'classification'].includes(g))) {
+            console.warn(`  Themed card layout skipped for "${s.headline}": slide has ${groups.join(' + ')}; using standard layout.`);
+          }
           // Build bodyParts
           const bodyParts = [];
 
@@ -1175,7 +1735,8 @@ async function buildSlides() {
 
           // --- Render slide(s), splitting if overflow ---
           // Pre-compute extra heights so the overflow check uses the real available space
-          const statsH = (s.stats && s.stats.length > 0) ? 0.85 : 0;
+          const statsTabletH = 1.9;
+          const statsH = (s.stats && s.stats.length > 0) ? (theme ? statsTabletH + 0.15 : 0.85) : 0;
           const formulaExtraH = s.formula ? 0.7 : 0;
           const availableBodyH = bodyH - statsH - formulaExtraH;
 
@@ -1185,19 +1746,43 @@ async function buildSlides() {
 
             // Stats callout strip
             if (s.stats && s.stats.length > 0) {
-              const n = s.stats.length;
-              const gap = 0.2;
-              const statW = (textW - (n - 1) * gap) / n;
-              s.stats.forEach((stat, i) => {
-                const sx = textX + i * (statW + gap);
-                const sy = bodyY;
-                // Card background
-                sl.addShape(pres.ShapeType.rect, { x: sx, y: sy, w: statW, h: 0.75, fill: { color: c.accentLight }, rectRadius: 0.06 });
-                // Value
-                sl.addText(stat.value, { x: sx + 0.1, y: sy + 0.05, w: statW - 0.2, h: 0.42, fontSize: 22, fontFace: f.headline.face, color: c.accent, bold: true, align: 'center', valign: 'bottom' });
-                // Label
-                sl.addText(stat.label, { x: sx + 0.08, y: sy + 0.45, w: statW - 0.16, h: 0.25, fontSize: 9, fontFace: f.body.face, color: c.text, align: 'center', valign: 'top' });
-              });
+              if (!theme) {
+                const n = s.stats.length;
+                const gap = 0.2;
+                const statW = (textW - (n - 1) * gap) / n;
+                s.stats.forEach((stat, i) => {
+                  const sx = textX + i * (statW + gap);
+                  const sy = bodyY;
+                  // Card background
+                  sl.addShape(pres.ShapeType.rect, { x: sx, y: sy, w: statW, h: 0.75, fill: { color: c.accentLight }, rectRadius: 0.06 });
+                  // Value
+                  sl.addText(stat.value, { x: sx + 0.1, y: sy + 0.05, w: statW - 0.2, h: 0.42, fontSize: 22, fontFace: f.headline.face, color: c.accent, bold: true, align: 'center', valign: 'bottom' });
+                  // Label
+                  sl.addText(stat.label, { x: sx + 0.08, y: sy + 0.45, w: statW - 0.16, h: 0.25, fontSize: 9, fontFace: f.body.face, color: c.text, align: 'center', valign: 'top' });
+                });
+              } else {
+                const n = s.stats.length;
+                const gap = 0.22;
+                const w = (textW - gap * (n - 1)) / n;
+                const fills = ['orange', 'mustard', 'teal', 'sienna'];
+                s.stats.forEach((stat, i) => {
+                  const x = textX + i * (w + gap);
+                  const key = fills[i % fills.length];
+                  const fill = rtheme.paletteColor(theme, key, i);
+                  const ink = rtheme.paletteInk(theme, key, i);
+                  rtheme.drawTablet(sl, pres, theme, { x, y: bodyY, w, h: statsTabletH, fill });
+                  sl.addText(stat.value, {
+                    x: x + 0.2, y: bodyY + 0.18, w: w - 0.4, h: 1.05,
+                    fontFace: theme.fonts.display.face, fontSize: theme.type.bigNumeral.size,
+                    bold: true, color: ink, align: 'left', valign: 'middle', margin: 0
+                  });
+                  sl.addText(rtheme.upper(stat.label, true), {
+                    x: x + 0.2, y: bodyY + statsTabletH - 0.6, w: w - 0.4, h: 0.4,
+                    fontFace: theme.fonts.condensed.face, fontSize: 11, bold: true,
+                    color: ink, charSpacing: 1.4, valign: 'top', margin: 0
+                  });
+                });
+              }
             }
 
             // Formula (centered, after stats if present)
@@ -1243,6 +1828,33 @@ async function buildSlides() {
       // TAKEAWAYS SLIDE
       // ===================================================================
       case 'takeaways': {
+        if (theme) {
+          const sl = pres.addSlide({ masterName: 'CONTENT' });
+          rtheme.drawChrome(sl, pres, theme, {
+            slideW, slideH, slideNum, total: totalSlides, eyebrow: 'Takeaways', meta: '', deckTitle
+          });
+          sl.addText(rtheme.upper(s.headline || 'Key Takeaways', theme.type.headline.upper), {
+            x: theme.chrome.margins.x, y: 0.8, w: slideW - 2 * theme.chrome.margins.x, h: 1.0,
+            fontFace: theme.fonts.display.face, fontSize: theme.type.headline.size,
+            bold: true, color: theme.colors.ink, valign: 'bottom', margin: 0
+          });
+          const startY = 2.1;
+          const rowH = Math.min(1.0, (slideH - startY - 0.7) / s.bullets.length);
+          s.bullets.forEach((b, i) => {
+            const y = startY + i * rowH;
+            sl.addText(String(i + 1).padStart(2, '0'), {
+              x: theme.chrome.margins.x, y, w: 0.9, h: Math.min(0.6, rowH),
+              fontFace: theme.fonts.display.face, fontSize: 34, bold: true,
+              color: rtheme.paletteColor(theme, 'sienna'), valign: 'top', margin: 0
+            });
+            sl.addText(b, {
+              x: theme.chrome.margins.x + 1.0, y: y + 0.05, w: slideW - 2 * theme.chrome.margins.x - 1.2, h: rowH - 0.1,
+              fontFace: theme.fonts.body.face, fontSize: theme.type.body.size,
+              color: theme.colors.ink, valign: 'top', margin: 0, lineSpacingMultiple: 1.3
+            });
+          });
+          break;
+        }
         const sl = pres.addSlide({ masterName: 'CONTENT' });
 
         // Headline
@@ -1281,9 +1893,127 @@ async function buildSlides() {
         break;
       }
 
+      // ===================================================================
+      // AGENDA SLIDE
+      // ===================================================================
+      case 'agenda': {
+        const sl = pres.addSlide({ masterName: 'CONTENT' });
+        if (!theme) {
+          const items = s.items.map((it, i) => ({
+            text: `${i + 1}.  ${it.label}${it.sublabel ? ' — ' + it.sublabel : ''}`,
+            options: { fontSize: f.body.size, fontFace: f.body.face, color: c.text, breakLine: i < s.items.length - 1, paraSpaceAfter: 10, lineSpacingMultiple: 1.25 }
+          }));
+          sl.addText(s.heading, { x: 0.6, y: 0.5, w: slideW - 1.2, h: 0.65, fontSize: f.headline.size, fontFace: f.headline.face, color: c.text, bold: true });
+          sl.addText(items, { x: 0.6, y: 1.6, w: slideW - 1.2, h: 5.0, valign: 'top' });
+        } else {
+          rtheme.drawChrome(sl, pres, theme, {
+            slideW, slideH, slideNum, total: totalSlides, eyebrow: 'Agenda', meta: '', deckTitle
+          });
+          sl.addText(rtheme.upper(s.heading, theme.type.headline.upper), {
+            x: theme.chrome.margins.x, y: 0.8, w: slideW - 2 * theme.chrome.margins.x, h: 0.95,
+            fontFace: theme.fonts.display.face, fontSize: theme.type.headline.size,
+            bold: true, color: theme.colors.ink, valign: 'bottom', margin: 0
+          });
+          const n = s.items.length;
+          const gap = 0.22;
+          const cardW = (slideW - 2 * theme.chrome.margins.x - gap * (n - 1)) / n;
+          const cardY = 2.15;
+          const cardH = slideH - cardY - theme.chrome.margins.bottom - 0.4;
+          s.items.forEach((it, i) => {
+            rtheme.drawCard(sl, pres, theme, {
+              x: theme.chrome.margins.x + i * (cardW + gap),
+              y: cardY, w: cardW, h: cardH, index: i,
+              numeral: String(i + 1).padStart(2, '0'),
+              headline: it.label, body: it.sublabel || ''
+            });
+          });
+        }
+        if (s.notes) sl.addNotes(s.notes);
+        break;
+      }
+
+      // ===================================================================
+      // CTA SLIDE
+      // ===================================================================
+      case 'cta': {
+        const sl = pres.addSlide({ masterName: 'CONTENT' });
+        const leftW = theme ? (slideW - 2 * theme.chrome.margins.x) * 0.45 : slideW / 2;
+        if (!theme) {
+          sl.addText(s.heading, { x: 0.6, y: 0.6, w: slideW - 1.2, h: 0.9, fontSize: f.headline.size, fontFace: f.headline.face, color: c.text, bold: true });
+          if (s.body) sl.addText(s.body, { x: 0.6, y: 1.5, w: slideW - 1.2, h: 1.0, fontSize: f.body.size, fontFace: f.body.face, color: c.textLight });
+          const items = s.steps.map((st, i) => ({ text: `${i + 1}.  ${st.title}${st.detail ? ' — ' + st.detail : ''}`, options: { fontSize: f.body.size, fontFace: f.body.face, color: c.text, breakLine: i < s.steps.length - 1, paraSpaceAfter: 8 } }));
+          sl.addText(items, { x: 0.6, y: 2.8, w: slideW - 1.2, h: 4.0, valign: 'top' });
+        } else {
+          const m = theme.chrome.margins;
+          const ctaType = { size: 34, upper: true, ...(theme.type.cta || {}) };
+          const paneTop = m.top;
+          const paneBot = slideH - m.bottom - 0.45;
+          const paneH = paneBot - paneTop;
+          const leftFill = rtheme.paletteColor(theme, 'teal', 0);
+          const rightFill = rtheme.paletteColor(theme, 'orange', 1);
+          const leftInk = rtheme.paletteInk(theme, 'teal', 0);
+          const rightInk = rtheme.paletteInk(theme, 'orange', 1);
+          rtheme.drawTablet(sl, pres, theme, { x: m.x, y: paneTop, w: leftW, h: paneH, fill: leftFill, radius: theme.chrome.radius });
+          rtheme.drawTablet(sl, pres, theme, { x: m.x + leftW + 0.22, y: paneTop, w: slideW - 2 * m.x - leftW - 0.22, h: paneH, fill: rightFill, radius: theme.chrome.radius });
+          sl.addText(rtheme.upper(s.heading, ctaType.upper), {
+            x: m.x + 0.4, y: paneTop + 0.5, w: leftW - 0.8, h: 2.0,
+            fontFace: theme.fonts.display.face, fontSize: ctaType.size, bold: true,
+            color: leftInk, valign: 'top', margin: 0, fit: 'shrink'
+          });
+          if (s.body) {
+            sl.addText(s.body, {
+              x: m.x + 0.4, y: paneTop + 2.7, w: leftW - 0.8, h: paneH - 3.1,
+              fontFace: theme.fonts.body.face, fontSize: 14, color: leftInk,
+              valign: 'top', margin: 0, lineSpacingMultiple: 1.35
+            });
+          }
+          const rightX = m.x + leftW + 0.62;
+          const rightW = slideW - 2 * m.x - leftW - 0.82;
+          const rowH = Math.min(1.35, (paneH - 0.8) / s.steps.length);
+          s.steps.forEach((st, i) => {
+            const y = paneTop + 0.4 + i * rowH;
+            sl.addText(String(i + 1).padStart(2, '0'), {
+              x: rightX, y, w: 0.75, h: 0.55,
+              fontFace: theme.fonts.display.face, fontSize: 30, bold: true,
+              color: rightInk, margin: 0, valign: 'top'
+            });
+            sl.addText(rtheme.upper(st.title, theme.type.cardHeadline.upper), {
+              x: rightX + 0.8, y, w: rightW - 0.8, h: 0.5,
+              fontFace: rtheme.faceFor(theme, 'cardHeadline', theme.type.cardHeadline.size),
+              fontSize: theme.type.cardHeadline.size, bold: true, color: rightInk,
+              margin: 0, valign: 'top'
+            });
+            if (st.detail) {
+              sl.addText(st.detail, {
+                x: rightX + 0.8, y: y + 0.45, w: rightW - 0.8, h: rowH - 0.5,
+                fontFace: theme.fonts.body.face, fontSize: theme.type.cardBody.size,
+                color: rightInk, margin: 0, valign: 'top', lineSpacingMultiple: 1.25
+              });
+            }
+          });
+        }
+        if (s.notes) sl.addNotes(s.notes);
+        break;
+      }
+
       default:
         console.warn(`Unknown slide type: ${s.type}, skipping.`);
     }
+  }
+
+  // --- Page counters (post-pass over every emitted slide) ---
+  if (theme && rtheme && theme.chrome.pageNumbers) {
+    const emitted = pres.slides;
+    const firstIsTitle = slides[0] && slides[0].type === 'title';
+    emitted.forEach((sl, i) => {
+      if (firstIsTitle && i === 0) return; // cover keeps no counter
+      rtheme.drawCounter(sl, theme, {
+        slideNum: i + 1,
+        total: emitted.length,
+        slideW,
+        slideH
+      });
+    });
   }
 
   // --- Write output ---

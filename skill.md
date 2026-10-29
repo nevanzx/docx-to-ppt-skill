@@ -18,6 +18,31 @@ Convert any DOCX document into a professionally styled .pptx presentation. AI ex
   ```
 - **Config location:** Place `config.json` in the project root (same directory as the DOCX files, or a parent). Generate.js searches via `--config`; the skill passes it explicitly.
 
+## Themes
+
+Decks can be generated with a named visual theme. Themes supply colors, fonts,
+chrome, and card styling; the existing content layouts are unchanged.
+
+```bash
+node "${CLAUDE_SKILL_DIR}/generate.js" "<spec>" --config "config.json" \
+     --output "<out>.pptx" --theme stencil-tablet
+node "${CLAUDE_SKILL_DIR}/generate.js" --list-themes
+```
+
+- **AI picks the theme** from the document's subject and audience and states it
+  in the Step 5 report. The user can override with `--theme <slug>`.
+- `stencil-tablet` — bone paper, stencil headlines, saturated earth blocks.
+  Best for archival, museum, research, heritage, manifesto, and
+  cultural-institution material.
+- Themes require their fonts installed. Run `.\install-fonts.ps1` once for the
+  bundled `stencil-tablet` set (see `fonts/README.md`). Imported themes need
+  their own upstream fonts, which the installer does not cover. Missing fonts
+  are substituted by PowerPoint.
+- A theme overrides `colors` and `fonts` in `config.json`; `layout` still
+  applies. Images apply to unthemed decks only — themes render without photos.
+- More themes can be imported from `zarazhangrui/beautiful-html-templates`:
+  `node scripts/import-theme.js <slug>`.
+
 ## Process
 
 **Important — output directory:** All output files (.raw.txt, .slidespec.json, .pptx) are placed in the **same folder as the source DOCX**. Extract the directory from the source path and use it consistently:
@@ -312,6 +337,9 @@ Take the outline and expand each subtopic into a complete slide entry. Output a 
 | Equation / Problem Solving | `equation` | "Computing Simple Interest" |
 | Checklist / Requirements | `checklist` | "Requirements for WTO Membership" |
 | Data Table / Matrix | `table` | "The Four Pillars of Effective Copy" |
+| Agenda / TOC | `type: "agenda"` + `items` | "What we'll cover" (3-6 items) |
+| Chart | `chart` | "Retention over four quarters" |
+| Closing / next steps | `type: "cta"` + `steps` | "Next steps" (2-4 actions) |
 | Concept overview | `definition` only + `bullets` | "Overview of Trade Agreements" |
 
 **Field reference — full schema for every content field:**
@@ -446,7 +474,35 @@ Take the outline and expand each subtopic into a complete slide entry. Output a 
     ["Relevance", "Addresses a genuine consumer need", "Tapping pamilya and bayanihan values"],
     ["Distinctiveness", "Cuts through category clutter", "Jollibee's Kwentong Jollibee storytelling"]
   ]
+},
+
+// chart — native, editable PowerPoint chart (structured field; kind: line | bar | column)
+"chart": {
+  "kind": "line",
+  "categories": ["Q1", "Q2", "Q3", "Q4"],
+  "series": [ { "name": "Retention", "values": [82, 76, 71, 68] } ],
+  "yLabel": "%"
 }
+
+// === TOP-LEVEL SLIDE TYPES (not content slides) ===
+
+// agenda — table-of-contents slide (3-6 items, at most one per deck)
+{ "type": "agenda",
+  "heading": "What we'll cover",
+  "items": [
+    { "label": "Findings", "sublabel": "Why retention fell" },
+    { "label": "Model", "sublabel": "What we changed" },
+    { "label": "Results", "sublabel": "What moved" }
+  ] }
+
+// cta — closing / next-steps slide (2-4 steps, at most one per deck)
+{ "type": "cta",
+  "heading": "Next steps",
+  "body": "Optional one-liner",
+  "steps": [
+    { "title": "Audit onboarding", "detail": "Two weeks, 3 interviews" },
+    { "title": "Fix the email", "detail": "Rewrite and A/B test" }
+  ] }
 ```
 
 **Content rules — field-level validation:**
@@ -483,6 +539,12 @@ Take the outline and expand each subtopic into a complete slide entry. Output a 
 
 - `table`: Use when the source presents **structured data in rows and columns** — comparison matrices, feature grids, or any data best viewed in tabular format. Requires `headers` (array of column labels) and `rows` (array of arrays, one per data row). First column is bolded for label-style tables; alternating rows get subtle background shading. Best for 2-5 columns and 2-8 data rows.
 
+- `chart`: Use when the source presents a **trend or comparison across categories** and the numbers are the point — quarterly retention, revenue by segment, growth over time. `kind` is `line`, `bar`, or `column`; `categories` needs 2-8 labels; `series` needs 1-3 entries, each with numeric `values` matching the category count. `yLabel` is optional (e.g. `"%"`). Renders as a native, editable PowerPoint chart. Counts as a structured field, so the one-per-slide rule applies.
+
+- `agenda`: Use as a **table-of-contents slide** after the title or first section. 3-6 items, each with a `label` (the topic) and an optional `sublabel` (the promise). At most one agenda slide per deck.
+
+- `cta`: Use as a **closing / next-steps slide** — 2-4 concrete actions, each with a `title` and optional `detail`. An optional `body` one-liner sets the frame. At most one CTA slide per deck.
+
 - `bullets`: 0-3 additional supporting points. These render as plain paragraphs at body font size. Use sparingly as reinforcement, not to cram extra content.
 
 - `notes`: Additional information for the presenter — context, facts, and background that complement the slide but aren't on it. 3-5 sentences covering:
@@ -502,7 +564,9 @@ The word "provisional" undersells it — GATT lasted 47 years, longer than most 
 **Slide-type rules:**
 - `type: "title"` — one entry at the start. Improve the document title for presentation clarity. Use today's date.
 - `type: "section"` — one per topic. Number sequentially from 1.
-- `type: "content"` — the standard slide. **Pick ONE structured object field** (`comparison`, `prosCons`, `keyTerms`, `classification`, `timeline`, `quote`, `stats`, `caseStudy`, `formula`, `equation`, `checklist`, `table`) OR combine simple text fields (`definition`/`explanation` + `examples` + `steps` + `bullets`). Do not mix structured objects with each other — one per slide.
+- `type: "content"` — the standard slide. **Pick ONE structured object field** (`comparison`, `prosCons`, `keyTerms`, `classification`, `timeline`, `quote`, `stats`, `caseStudy`, `formula`, `equation`, `checklist`, `table`, `chart`) OR combine simple text fields (`definition`/`explanation` + `examples` + `steps` + `bullets`). Do not mix structured objects with each other — one per slide.
+- `type: "agenda"` — optional, at most one per deck. Place it after the title or first section so the audience sees the path.
+- `type: "cta"` — optional, at most one per deck. Place it at the very end when the document calls for action or next steps.
 - `type: "takeaways"` — one entry at the end. Synthesize 2-5 key points from the entire document.
 
 ### Step 4: Generate the PPTX
@@ -512,8 +576,10 @@ Write the slide spec to a temp file alongside the source DOCX, then run generate
 ```bash
 OUTDIR=$(dirname "<source>.docx")
 BASENAME=$(basename "<source>.docx" .docx)
-node "${CLAUDE_SKILL_DIR}/generate.js" "${OUTDIR}/${BASENAME}.slidespec.json" --config "config.json" --output "${OUTDIR}/${BASENAME}.pptx"
+node "${CLAUDE_SKILL_DIR}/generate.js" "${OUTDIR}/${BASENAME}.slidespec.json" --config "config.json" --output "${OUTDIR}/${BASENAME}.pptx" --theme stencil-tablet
 ```
+
+Replace `stencil-tablet` with the chosen slug; omit `--theme` entirely to use the unthemed `config.json` colors and fonts. A theme overrides `colors` and `fonts`, while `layout` still applies. Images apply to unthemed decks only — themes render without photos.
 
 To regenerate only specific slides (e.g., after tweaking content for slides 5-7):
 ```bash
@@ -532,8 +598,9 @@ rm "${OUTDIR}/${BASENAME}.raw.txt" "${OUTDIR}/${BASENAME}.slidespec.json"
 
 Tell the user:
 - Output file path
-- Number of slides (broken down: title, N sections, N content, takeaways)
-- Any warnings (missing images, skipped slides, etc.)
+- Number of slides (broken down: title, N sections, N content, N agenda, N CTA, takeaways)
+- The theme chosen and why (subject + audience). State the slug; note that the user can override it with `--theme <slug>` or drop it for the plain config look.
+- Any warnings (missing images, skipped slides, missing fonts, etc.)
 - Reminder: open in PowerPoint/Keynote/Google Slides
 
 ## Error Handling
@@ -545,6 +612,6 @@ Tell the user:
 | File is not .docx | Error: "This doesn't appear to be a DOCX file." |
 | DOCX near-empty (<200 words) | "Only N words — not enough content for meaningful slides." Exit. |
 | No hierarchy detected | Fall back to paragraph clusters (~5 paragraphs per slide). Warn user. |
-| Very long DOCX (>50 subtopics) | Warn about slide count. If config has maxSlides set, truncate to that limit. |
+| Very long DOCX (>50 subtopics) | Warn about slide count. Truncate only if the user asks for a limit. |
 | generate.js fails | Show the error. Do not proceed. |
 | mammoth fails | Fall back to python-docx (see Step 1). |

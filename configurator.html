@@ -37,6 +37,8 @@
     border-radius: 6px; color: #cdd6f4; font-size: 13px;
   }
   .form-group input[type="range"] { width: 100%; accent-color: #89b4fa; }
+  .form-group input:disabled, .form-group select:disabled { opacity: 0.45; cursor: not-allowed; }
+  .hint { font-size: 12px; color: #a6adc8; margin-top: 6px; line-height: 1.4; }
   .form-row { display: flex; gap: 8px; align-items: center; }
   .form-row .value { font-size: 12px; color: #a6adc8; min-width: 28px; text-align: right; }
   .toggle { position: relative; display: inline-block; width: 44px; height: 24px; }
@@ -71,7 +73,18 @@
 
   <!-- Center: Customization -->
   <div class="panel">
-    <h2>Colors</h2>
+    <h2>Theme</h2>
+    <div class="form-group">
+      <label for="themeSelect">Theme</label>
+      <select id="themeSelect">
+        <option value="">Default (manual colors)</option>
+      </select>
+      <p id="themeNote" class="hint" hidden>
+        This theme supplies colors and fonts. Manual color/font fields are ignored.
+      </p>
+    </div>
+
+    <h2 style="margin-top:20px;">Colors</h2>
     <div class="form-group"><label>Background</label><input type="color" id="colorBg" value="#FFFFFF"></div>
     <div class="form-group"><label>Accent</label><input type="color" id="colorAccent" value="#2563EB"></div>
     <div class="form-group"><label>Text</label><input type="color" id="colorText" value="#1F2937"></div>
@@ -167,10 +180,11 @@ const PRESETS = {
 
 const DEFAULTS = PRESETS.light;
 let activePreset = 'light';
-let basePreset = 'light';  // tracks the preset originally loaded, even after customization
 
 // DOM refs
 const els = {
+  themeSelect: document.getElementById('themeSelect'),
+  themeNote: document.getElementById('themeNote'),
   colorBg: document.getElementById('colorBg'),
   colorAccent: document.getElementById('colorAccent'),
   colorText: document.getElementById('colorText'),
@@ -191,7 +205,6 @@ const els = {
 function applyPreset(key) {
   const p = PRESETS[key];
   activePreset = key;
-  basePreset = key;  // remember the base even after customization
   els.colorBg.value = '#' + p.colors.bg;
   els.colorAccent.value = '#' + p.colors.accent;
   els.colorText.value = '#' + p.colors.text;
@@ -218,9 +231,37 @@ function renderPresets() {
   `).join('');
 }
 
+const MANUAL_FIELDS = ['colorBg', 'colorAccent', 'colorText', 'colorSectionBg', 'colorSectionText', 'fontFace', 'fontTitle', 'fontHeadline', 'fontBody'];
+
+function hasRegistryTheme(slug) {
+  if (!slug) return false;
+  return Array.from(els.themeSelect.options).some(o => o.value === slug);
+}
+
+function syncThemeUI() {
+  const themed = !!els.themeSelect.value;
+  els.themeNote.hidden = !themed;
+  for (const id of MANUAL_FIELDS) els[id].disabled = themed;
+}
+
+async function loadThemes() {
+  try {
+    const resp = await fetch('/themes');
+    const list = await resp.json();
+    for (const t of list) {
+      const o = document.createElement('option');
+      o.value = t.slug;
+      o.textContent = t.tagline ? `${t.name} — ${t.tagline}` : t.name;
+      els.themeSelect.appendChild(o);
+    }
+  } catch (e) {
+    // Registry unavailable: the picker still offers manual colors.
+  }
+}
+
 function getConfig() {
   return {
-    theme: basePreset,
+    theme: els.themeSelect.value || '',
     colors: {
       background: els.colorBg.value.replace('#', ''),
       accent: els.colorAccent.value.replace('#', ''),
@@ -268,7 +309,8 @@ function setConfig(cfg) {
   els.logo.value = cfg.logo || '';
   els.maxSlides.value = cfg.maxSlides || 0;
   activePreset = cfg.theme && PRESETS[cfg.theme] ? cfg.theme : '';
-  basePreset = cfg.theme || 'light';
+  els.themeSelect.value = hasRegistryTheme(cfg.theme) ? cfg.theme : '';
+  syncThemeUI();
   renderPresets();
 }
 
@@ -285,8 +327,11 @@ els.imagesEnabled.addEventListener('change', () => {
   });
 });
 
+// Registry theme selection toggles the manual fields
+els.themeSelect.addEventListener('change', syncThemeUI);
+
 // Any manual color/font change = custom, not a preset
-document.querySelectorAll('input[type="color"], select').forEach(el => {
+document.querySelectorAll('input[type="color"], select:not(#themeSelect)').forEach(el => {
   el.addEventListener('change', () => { activePreset = ''; renderPresets(); });
 });
 
@@ -316,10 +361,15 @@ document.getElementById('saveBtn').addEventListener('click', async () => {
 });
 
 // Reset
-document.getElementById('resetBtn').addEventListener('click', () => applyPreset('light'));
+document.getElementById('resetBtn').addEventListener('click', () => {
+  els.themeSelect.value = '';
+  syncThemeUI();
+  applyPreset('light');
+});
 
-// Init — load existing config if available
+// Init — load themes, then existing config if available
 (async () => {
+  await loadThemes();
   try {
     const resp = await fetch('/current-config');
     const cfg = await resp.json();
@@ -329,6 +379,8 @@ document.getElementById('resetBtn').addEventListener('click', () => applyPreset(
   } catch (e) {
     applyPreset('light');
   }
+  els.themeSelect.value = hasRegistryTheme(els.themeSelect.value) ? els.themeSelect.value : '';
+  syncThemeUI();
   renderPresets();
 })();
 </script>

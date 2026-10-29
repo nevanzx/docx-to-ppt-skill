@@ -5,6 +5,7 @@ const express = require('express');
 const path = require('path');
 const fs = require('fs');
 const { exec } = require('child_process');
+const { listThemes } = require('./themes');
 
 const PORT = process.env.PORT || 3456;
 const CONFIG_PATH = path.resolve(process.argv[2] || path.join(process.cwd(), 'config.json'));
@@ -15,6 +16,12 @@ app.use(express.json({ limit: '1mb' }));
 // Serve configurator.html
 app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, 'configurator.html'));
+});
+
+// List available registry themes for the picker
+app.get('/themes', (req, res) => {
+  const all = listThemes();
+  res.json(Object.values(all).map(t => ({ slug: t.slug, name: t.name, tagline: t.tagline || '' })));
 });
 
 // Save config and exit

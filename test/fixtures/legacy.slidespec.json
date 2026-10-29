@@ -1,0 +1,19 @@
+[
+  { "type": "title", "headline": "Retention at the Edge", "subtitle": "A field study of churn", "source": "retention.docx", "date": "2026-10-28" },
+  { "type": "section", "heading": "Findings", "number": 1 },
+  { "type": "content", "topicHeading": "Findings", "headline": "What a Stencil Deck Is", "definition": "A visual system built from bone paper, saturated earth blocks, and stencil-cut display type.", "examples": ["A museum catalogue opens with a single stencil headline and one color block."], "bullets": ["Type runs uppercase and large."], "notes": "Intro slide." },
+  { "type": "content", "topicHeading": "Findings", "headline": "Five Stages", "steps": ["Listen", "Measure", "Model", "Test", "Ship"], "notes": "Process." },
+  { "type": "content", "topicHeading": "Findings", "headline": "Old vs New", "comparison": { "left": { "heading": "Old", "points": ["Manual", "Slow", "Opaque"] }, "right": { "heading": "New", "points": ["Automated", "Fast", "Auditable"] } } },
+  { "type": "content", "topicHeading": "Findings", "headline": "Tradeoffs", "prosCons": { "pros": ["Cheap", "Reversible"], "cons": ["Slow ramp", "Vendor risk"] } },
+  { "type": "content", "topicHeading": "Terms", "headline": "Vocabulary", "keyTerms": [ { "term": "Cohort", "definition": "A group sharing a start date." }, { "term": "Churn", "definition": "Loss of active users over a period." }, { "term": "ARPU", "definition": "Average revenue per user." } ] },
+  { "type": "content", "topicHeading": "Types", "headline": "Three Tiers", "classification": [ { "category": "Free", "description": "Single seat, no exports." }, { "category": "Team", "description": "Five seats and exports." }, { "category": "Enterprise", "description": "Unlimited seats and SSO." } ] },
+  { "type": "content", "topicHeading": "History", "headline": "Timeline", "timeline": [ { "date": "2019", "description": "Founded." }, { "date": "2021", "description": "Series A." }, { "date": "2024", "description": "Enterprise launch." } ] },
+  { "type": "content", "topicHeading": "Voice", "headline": "On Craft", "quote": { "text": "Design is the silent ambassador of your brand.", "attribution": "Paul Rand" } },
+  { "type": "content", "topicHeading": "Numbers", "headline": "In Numbers", "stats": [ { "value": "68%", "label": "Retention" }, { "value": "12K", "label": "Accounts" }, { "value": "3.4x", "label": "Expansion" } ] },
+  { "type": "content", "topicHeading": "Case", "headline": "Northwind", "caseStudy": { "caseName": "Northwind (2023)", "background": "A regional retailer lost a third of its repeat buyers.", "findings": ["Checkout friction", "No loyalty program"], "implications": "Onboarding was rebuilt around a single first purchase." } },
+  { "type": "content", "topicHeading": "Formula", "headline": "Retention Rate", "formula": { "expression": "R = (E - N) / S", "label": "E = ending users, N = new users, S = starting users" } },
+  { "type": "content", "topicHeading": "Math", "headline": "Worked Example", "equation": { "expression": "R = (E - N) / S", "variables": [ { "symbol": "E", "name": "Ending users (900)" }, { "symbol": "N", "name": "New users (150)" }, { "symbol": "S", "name": "Starting users (1000)" } ], "steps": [ { "step": "Subtract new users", "detail": "900 - 150 = 750" }, { "step": "Divide by starting users", "detail": "750 / 1000 = 0.75" } ], "answer": "Retention is 75%." } },
+  { "type": "content", "topicHeading": "Checklist", "headline": "Launch Gate", "checklist": ["Instrument the funnel", "Ship the email", "Staff the inbox"] },
+  { "type": "content", "topicHeading": "Matrix", "headline": "Plan Matrix", "table": { "headers": ["Tier", "Seats", "SSO"], "rows": [["Free", "1", "No"], ["Team", "5", "No"], ["Enterprise", "Unlimited", "Yes"]] } },
+  { "type": "takeaways", "headline": "Key Takeaways", "bullets": ["Retention is a product problem", "Instrument before optimizing", "Ship the smallest loop"] }
+]

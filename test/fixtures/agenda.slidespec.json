@@ -1,0 +1,9 @@
+[
+  { "type": "title", "headline": "Agenda Test" },
+  { "type": "agenda", "heading": "What we'll cover", "items": [
+    { "label": "Findings", "sublabel": "Why retention fell" },
+    { "label": "Model", "sublabel": "What we changed" },
+    { "label": "Results", "sublabel": "What moved" },
+    { "label": "Next", "sublabel": "What we need" }
+  ] }
+]

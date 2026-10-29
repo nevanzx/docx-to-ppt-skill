@@ -1,0 +1,6 @@
+[
+  { "type": "title", "headline": "Chart Test" },
+  { "type": "content", "headline": "Retention Curve", "topicHeading": "Numbers",
+    "chart": { "kind": "line", "categories": ["Q1", "Q2", "Q3", "Q4"],
+      "series": [ { "name": "Retention", "values": [82, 76, 71, 68] } ], "yLabel": "%" } }
+]
